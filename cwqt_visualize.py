@@ -8,7 +8,7 @@ and produces maps and charts of Enterococcus results.
 
     python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx
     python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --out figures --window-end 2026-08-31
-    python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --site-pngs      # also one PNG per site
+    python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --site-pngs      # also each site's charts as PNGs
     python cwqt_visualize.py --sheet-id 1AbC...xyz     # download straight from Google Sheets
 
 Download the sheet from Google Sheets with File > Download > Microsoft Excel (.xlsx).
@@ -20,16 +20,23 @@ section below.
 Outputs (written to ./cwqt_outputs by default)
 ----------------------------------------------
   index.html                         Interactive map (the "Data Portal"): season layers, basemaps,
-                                     popups with a mini trend chart and a link to the site's PDF.
+                                     extra layers from data/ (partner labs, outfalls, green
+                                     infrastructure), popups with a mini trend chart, a link to the
+                                     site's PDF and a "See raw data" link.
+  layers/*.json                      Web-ready copies of the extra map layers.
   charts.html                        Page listing every chart with a short description.
   cwqt.css                           Shared look for both pages (copied from templates/).
   1_program_trend.png                Program-wide water quality by season, wet vs dry weather
-  2_site_by_season_heatmap.png       Every site x every season, colored by seasonal geomean
+  2_waterbody_comparison.png         Recent geomean by waterbody, one dot per site
   3_rainfall_effect.png              How results change with rainfall in the prior ~72 hours
-  4_waterbody_comparison.png         Recent geomean by waterbody, one dot per site
-  5_latest_30_day_status.png         Current 30-day geomean per site (what the GeoMean tabs show)
-  site_timeseries.pdf                One page per site: every regular-season sample, by season
-  sites/site-NNN.pdf                 The same page for each site on its own (linked from the map)
+  4_rain_recovery.png                How bacteria fall in the days after rain, by kind of waterbody
+  5_green_infrastructure.png         Green infrastructure built per year (running total), the pipeline,
+                                     and the most common types (from the DEP files in data/)
+  6_latest_30_days_by_waterbody.png  Latest 30-day geomean by waterbody, one dot per site
+  7_site_by_season_heatmap.png       Every site x every season, colored by seasonal geomean
+  site_timeseries.pdf                Every site, two pages each: (1) seasonal geomean by year,
+                                     (2) every regular-season sample, by season
+  sites/site-NNN.pdf                 The same two pages for each site on its own (linked from the map)
   tables/*.csv                       The numbers behind every chart (open in Sheets/Excel)
   data_quality_report.txt            Things in the workbook worth fixing
 
@@ -48,6 +55,7 @@ How values are treated (matches the workbook FAQ and the GeoMean tabs)
 from __future__ import annotations
 
 import argparse
+import csv
 import html
 import json
 import math
@@ -56,6 +64,7 @@ import re
 import sys
 import warnings
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -111,10 +120,25 @@ GOOD_MAX = 35                # geomean <= 35  -> acceptable for primary contact
 ADVISORY_MAX = 104           # 35-104 -> advisory;  > 104 -> closure-level
 SINGLE_SAMPLE_LIMIT = 104    # single-sample threshold used for "% of samples over"
 MIN_SAMPLES_FOR_GEOMEAN = 5  # standards call for >= 5 samples in a 30-day geomean
+AVERAGE_SPLITS = False       # False (the portal's setting since Dec 2026): use only the main (primary)
+                             # result, like the GeoMean tabs. True (or --average-splits) averages
+                             # lab/field splits and duplicates recorded in Notes with the main result,
+                             # as the sheet's FAQ says ("Average the values").
 
 # NYS DEC class-specific criteria (geomean, statistical threshold value), shown
 # in map popups. Class I numbers are DEC's 72/266 criteria used on the Class I tab.
 DEC_CRITERIA = {"SB": (35, 130), "SA": (35, 130), "I": (72, 266)}
+
+# NJ DEP Surface Water Quality Standards (N.J.A.C. 7:9B-1.14(d)1) enterococci criteria (geomean,
+# statistical threshold value; 90-day period), shown in map popups for sites with an
+# "NJ SWQS Classification" on the Information tab. A site with an NJ class shows only its NJ DEP
+# class, not its NYS DEC class. Only SE1 and SC have enterococci criteria; dual classes such as
+# FW2-NT/SE1 are shown with the SE1 numbers. Other classes (SE2, SE3, FW2-NT, ...) use a different
+# indicator, so their popups just name the class, like NYS DEC classes without criteria.
+NJ_CRITERIA = {"SE1": (30, 110), "SC": (30, 110), "FW2-NT/SE1": (30, 110)}
+COL_NJ_CLASS = "NJ SWQS Classification"   # optional Information-tab column
+# Recognized NJ class codes (anything else gets a note in the data-quality report, to catch typos)
+NJ_CLASS_PATTERN = r"(FW1|FW2-(NT|TM|TP)|PL|SE[123]|SC)(\(C[12]\))?(/(SE[123]|SC)(\(C[12]\))?)?"
 
 # How many recent seasons to use for "recent average" charts (waterbody chart).
 RECENT_SEASONS = 5
@@ -124,10 +148,6 @@ RECENT_SEASONS = 5
 # (The first Thursday of October has usually been the last regular-season test.)
 SEASON_START = (5, 1)
 SEASON_END = (10, 5)
-
-# "Long-running sites" on the trend chart: sites with a seasonal geomean
-# (>= MIN_SAMPLES_FOR_GEOMEAN samples) in at least this many seasons.
-CORE_MIN_SEASONS = 10
 
 # Colors. Status colors are reserved for good / advisory / poor and are always
 # paired with a text label. SERIES is for ordinary data marks.
@@ -143,8 +163,36 @@ MUTED = "#8a93a6"
 GRID = "#e4e7ee"
 SURFACE = "#ffffff"
 
+# Kinds of waterbody, used by the "recovery after rain" chart. Waterbodies not listed count as
+# "Major rivers & harbor"; SITE_GROUP_OVERRIDES moves single sites (enclosed basins, inlets).
+WATERBODY_GROUPS = {
+    "Creeks, canals & basins": ["Newtown Creek", "Gowanus Canal", "Coney Island Creek", "Flushing Creek",
+                                "Bronx River", "Bronx Kill", "Hutchinson River", "Saw Mill River", "Rahway River"],
+    "Bays & coves": ["Flushing Bay", "Little Neck Bay", "Jamaica Bay", "Sheepshead Bay"],
+    "Lakes": ["Prospect Park Lake", "Meadow Lake", "Kissena Lake", "Willow Lake", "Van Cortlandt Park Lake"],
+}
+SITE_GROUP_OVERRIDES = {2: "Creeks, canals & basins",    # Wallabout Channel
+                        15: "Creeks, canals & basins",   # Anable Basin
+                        55: "Creeks, canals & basins",   # Bushwick Inlet
+                        74: "Creeks, canals & basins",   # Bush Terminal inner lagoon
+                        88: "Creeks, canals & basins",   # Hammond Creek
+                        27: "Creeks, canals & basins",   # Paerdegat Basin
+                        99: "Creeks, canals & basins"}   # Gerritsen Creek
+GROUP_COLORS = {"Major rivers & harbor": "#0d4ab2", "Creeks, canals & basins": "#eb6834",
+                "Bays & coves": "#2f9e8f"}               # checked for color-blind separation
+
+# Green infrastructure chart. It reads the files, status rule and construction dates of this map
+# layer in data/layers.json, and sorts asset types with the green-grey list there (everything
+# else counts as vegetated), so the chart always matches the map.
+GI_LAYER = "gi_vegetated"
+GI_GREEN_GREY_LIST = "green_grey_types"
+GI_COLORS = {"Vegetated": "#2b8a3e", "Green-grey": "#9aa892"}      # same as the map; checked for
+GI_BORDERS = {"Vegetated": "#17602a", "Green-grey": "#56654f"}     # color-blind separation
+GI_FIRST_YEAR = 2010       # the cumulative bars start here (earlier installations are included)
+GI_TOP_TYPES = 6           # the pie shows this many types, plus "Other"
+
 CATEGORY_LABELS = {
-    "good": f"Good: geomean ≤ {GOOD_MAX}",
+    "good": f"Good: ≤ {GOOD_MAX}",
     "advisory": f"Advisory: {GOOD_MAX}–{ADVISORY_MAX}",
     "poor": f"Poor: > {ADVISORY_MAX}",
     "nodata": "No data",
@@ -240,6 +288,18 @@ def load_sites(xlsx: Path, qa: list[QAIssue]) -> pd.DataFrame:
     sites["lon"] = pd.to_numeric(sites["lon"], errors="coerce")
     sites["currently_testing"] = sites["currently_testing"].astype(str).str.strip().str.lower().eq("x")
     sites["dec_class"] = sites["dec_class"].fillna("").astype(str).str.strip()
+    # Optional NJ class column; NJ dual classes are written like "FW2-NT/SE1".
+    if COL_NJ_CLASS in cols:
+        sites["nj_class"] = body.iloc[:, cols.index(COL_NJ_CLASS)].values
+        sites["nj_class"] = (sites["nj_class"].fillna("").astype(str).str.strip().str.upper()
+                             .str.replace(r"\s*/\s*", "/", regex=True))
+    else:
+        sites["nj_class"] = ""
+    for _, r in sites[sites.nj_class != ""].iterrows():
+        if not re.fullmatch(NJ_CLASS_PATTERN, r.nj_class):
+            qa.append(QAIssue("NJ class",
+                f"Site {r.site_id} '{r.site}': '{r.nj_class}' doesn't look like an NJ SWQS class "
+                f"(e.g. SE1, SE2, FW2-NT/SE1). The popup shows it as written, with no criteria."))
     sites["waterbody"] = sites["waterbody"].fillna("Unknown").astype(str).str.strip()
 
     # Coordinate sanity checks (NYC area: lat ~40.4-41.2, lon ~ -74.6 to -73.6)
@@ -274,8 +334,25 @@ def _name_to_id_lookup(xlsx: Path, sites: pd.DataFrame) -> dict[str, int]:
     return lookup
 
 
+_SPLIT_WORD = re.compile(r"split|duplicate", re.I)
+_SPLIT_NOISE = re.compile(r"\d{1,2}:\d{2}\s*(?:[AP]\.?M\.?)?"          # times: 9:45 AM, 10:30
+                          r"|\d+(?:\.\d+)?\s*(?:m|ft|in|\"|')\s*down"   # depths: 1 m down, 2" down
+                          r"|\*.*$", re.I)                              # trailing *remarks
+_SPLIT_NUM = re.compile(r"[<>]?\s*\d+(?:\.\d+)?")
+
+
+def split_value(note) -> float:
+    """The MPN of a lab/field split or duplicate written in Notes, or NaN if the note has none.
+    Handles "<10 (lab split)", "Lab Split = 75", "Split: 52", "41 (lab duplicate)",
+    "183 (1:10 PM Field Split)", "30 (1 m down Field Split 9:45 AM)" and similar."""
+    if not isinstance(note, str) or not _SPLIT_WORD.search(note):
+        return np.nan
+    m = _SPLIT_NUM.search(_SPLIT_NOISE.sub(" ", note))
+    return parse_mpn(m.group(0).replace(" ", ""))[0] if m else np.nan
+
+
 def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
-                 average_splits: bool = False) -> pd.DataFrame:
+                 average_splits: bool = AVERAGE_SPLITS) -> pd.DataFrame:
     """One row per sample, cleaned. Values come from the workbook's last
     calculated values (Google Sheets includes these when you download .xlsx)."""
     d = pd.read_excel(xlsx, sheet_name=DATA_SHEET)
@@ -330,11 +407,10 @@ def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
             f"(rows {', '.join(map(str, blank.row.head(10)))}"
             f"{'…' if len(blank) > 10 else ''})."))
 
-    # Lab/field splits recorded in Notes, e.g. "<10 (lab split)"
-    split_re = re.compile(r"^\s*([<>]?\s*\d+(?:\.\d+)?)\s*\((?:(?:lab|field)\s*split|duplicate)\)", re.I)
-    split_val = out["notes"].map(lambda s: parse_mpn(split_re.match(str(s)).group(1))[0]
-                                 if isinstance(s, str) and split_re.match(s) else np.nan)
-    out["split_mpn"] = split_val
+    # Lab/field splits and duplicates recorded in Notes, e.g. "<10 (lab split)", "Lab Split = 75",
+    # "183 (1:10 PM Field Split)". mpn_main keeps the main result (what the GeoMean tabs use).
+    out["split_mpn"] = out["notes"].map(split_value)
+    out["mpn_main"] = out["mpn"]
     if average_splits:  # FAQ: "Average the values"
         has = out.split_mpn.notna() & out.mpn.notna()
         out.loc[has, "mpn"] = (out.loc[has, "mpn"] + out.loc[has, "split_mpn"]) / 2
@@ -345,6 +421,13 @@ def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
     use = rain_cols[:RAIN_DAYS]
     out["rain_in"] = rain[use].sum(axis=1, min_count=len(use))
     out["wet"] = np.where(out.rain_in.isna(), np.nan, out.rain_in >= WET_WEATHER_INCHES)
+    # Days since the last day with >= WET_WEATHER_INCHES (0 = the sampling day itself; one more than
+    # the number of rainfall columns = none in that week). Blank if that can't be told.
+    daily = rain.to_numpy(dtype=float) if len(rain_cols) else np.full((len(out), 0), np.nan)
+    hit = daily >= WET_WEATHER_INCHES
+    first = np.where(hit.any(axis=1), hit.argmax(axis=1),
+                     np.where(~np.isnan(daily).any(axis=1), daily.shape[1], np.nan))
+    out["days_since_rain"] = np.where(np.isnan(daily).all(axis=1), np.nan, first) if daily.shape[1] else np.nan
 
     out["year"] = out.date.dt.year
     md = out.date.dt.month * 100 + out.date.dt.day
@@ -459,7 +542,8 @@ def verify_against_workbook(xlsx: Path, samples: pd.DataFrame) -> list[str]:
             if not isinstance(sid, (int, float)):
                 continue
             ws_ = w[w.site_id == sid]
-            mine = (len(ws_), geomean(ytd[ytd.site_id == sid].mpn), geomean(ws_.mpn))
+            col = "mpn_main" if "mpn_main" in samples else "mpn"   # the tabs ignore splits
+            mine = (len(ws_), geomean(ytd[ytd.site_id == sid][col]), geomean(ws_[col]))
             theirs = (cnt, ytd_gm, gm30)
             ok = True
             for a, b in zip(mine, theirs):
@@ -470,7 +554,8 @@ def verify_against_workbook(xlsx: Path, samples: pd.DataFrame) -> list[str]:
             n_ok += bool(ok)
             n_tot += 1
         msgs.append(f"30 Day GeoMean Primary Contact tab: {n_ok}/{n_tot} sites match "
-                    f"(count, YTD geomean, 30-day geomean).")
+                    f"(count, YTD geomean, 30-day geomean; compared without lab splits, as the tab "
+                    f"leaves them out).")
     except Exception as e:  # pragma: no cover
         msgs.append(f"(Skipped workbook cross-check: {e})")
     return msgs
@@ -542,14 +627,15 @@ def _chart_logo():
     return _LOGO_IMG
 
 
-def _brand_footer(fig, logo_height_in=0.36):
+def _brand_footer(fig, logo_height_in=0.36, note=None):
     """Add a footer strip below everything on the figure: source text on the left and
     the SWIM logo on the right. Placed below the chart, so it never covers data."""
     renderer = fig.canvas.get_renderer()
     bb = fig.get_tightbbox(renderer)          # in inches
     fw, fh = fig.get_size_inches()
     top = bb.y0 - 0.08                         # just under the lowest element
-    note = f"{CHART_FOOTER}  ·  {_footer_note}" if _footer_note else CHART_FOOTER
+    note = note if note is not None else _footer_note
+    note = f"{CHART_FOOTER}  ·  {note}" if note else CHART_FOOTER
     fig.text(bb.x0 / fw, (top - logo_height_in / 2) / fh, note, ha="left", va="center",
              fontsize=8, color=INK_2)
     img = _chart_logo()
@@ -622,15 +708,10 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     per_season = season.groupby("year").size()
     years = [int(y) for y in per_season.index if per_season[y] >= MIN_SAMPLES_PER_SEASON]
     sy = site_year[(site_year.n >= MIN_SAMPLES_FOR_GEOMEAN) & site_year.year.isin(years)]
-    seasons_per_site = sy.groupby("site_id").year.nunique()
-    core = seasons_per_site[seasons_per_site >= CORE_MIN_SEASONS].index
-    syc = sy[sy.site_id.isin(core)]
 
     agg = sy.groupby("year").geomean.agg(
         median_site_geomean="median",
         q25=lambda x: x.quantile(0.25), q75=lambda x: x.quantile(0.75), n_sites="size")
-    agg["median_long_running_sites"] = syc.groupby("year").geomean.median()
-    agg["n_long_running_sites"] = syc.groupby("year").size()
     s = season[season.year.isin(years)].assign(over=lambda x: x.mpn > SINGLE_SAMPLE_LIMIT)
     agg["pct_over_all"] = s.groupby("year").over.mean() * 100
     agg["pct_over_dry"] = s[s.wet == 0].groupby("year").over.mean() * 100
@@ -646,18 +727,14 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     _quality_bands(a1, tint=False)
     a1.fill_between(x, agg.q25, agg.q75, color=SERIES, alpha=0.10, lw=0, zorder=2)
     a1.plot(x, agg.median_site_geomean, color=SERIES, lw=2, marker="o", ms=5, mec=SURFACE,
-            mew=1.5, zorder=4, label="All sites sampled that season (median; band = middle 50%)")
-    a1.plot(x, agg.median_long_running_sites, color=MUTED, lw=1.8, marker="o", ms=4, mec=SURFACE,
-            mew=1.2, zorder=3, label=f"Only the {len(core)} long-running sites (median)")
+            mew=1.5, zorder=4)
     a1.annotate(f"{agg.median_site_geomean.iloc[-1]:,.0f}",
                 (x[-1], agg.median_site_geomean.iloc[-1]), xytext=(8, 0),
                 textcoords="offset points", va="center", fontsize=9, color=INK, fontweight="bold")
     a1.set_ylabel("Seasonal geometric mean\n(MPN / 100 ml, log scale)")
     a1.set_title("Typical site water quality, by season", pad=28)
-    _subtitle(a1, f"Each site's seasonal geomean needs ≥{MIN_SAMPLES_FOR_GEOMEAN} samples. "
-                  f"Long-running = a seasonal geomean in ≥{CORE_MIN_SEASONS} seasons, so the "
-                  f"gray line isn't affected by sites being added.")
-    a1.legend(loc="upper left", fontsize=8.5, handlelength=1.6)
+    _subtitle(a1, f"Line = the median site; shaded band = the middle 50% of sites. Each site's "
+                  f"seasonal geomean needs ≥{MIN_SAMPLES_FOR_GEOMEAN} samples.")
     a1.set_xlim(x.min() - 0.5, x.max() + 0.7)
     a1.grid(axis="x", visible=False)
 
@@ -691,7 +768,7 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     plt.close(fig)
 
 
-# ---- 2. Site x season heatmap ----------------------------------------------
+# ---- 7. Site x season heatmap ----------------------------------------------
 
 def chart_site_heatmap(site_year, sites, out: Path, tables: Path):
     sy = site_year.merge(sites[["site_id", "site", "waterbody"]], on="site_id")
@@ -826,7 +903,7 @@ def chart_rainfall(season, out: Path, tables: Path):
     plt.close(fig)
 
 
-# ---- 4. Waterbody comparison ------------------------------------------------
+# ---- 2. Waterbody comparison ------------------------------------------------
 
 def _right_col(ax, y, text, x=1.01, **kw):
     kw.setdefault("fontsize", 8)
@@ -876,34 +953,246 @@ def chart_waterbodies(season, out: Path, tables: Path):
     plt.close(fig)
 
 
-# ---- 5. Latest 30-day status -----------------------------------------------
+# ---- 4. Recovery after rain ------------------------------------------------
 
-def chart_latest_window(win, sites, out: Path):
-    w = win.merge(sites[["site_id", "site", "waterbody"]], on="site_id").sort_values("geomean")
+def waterbody_group(site_id, waterbody) -> str:
+    if int(site_id) in SITE_GROUP_OVERRIDES:
+        return SITE_GROUP_OVERRIDES[int(site_id)]
+    return next((g for g, wbs in WATERBODY_GROUPS.items() if waterbody in wbs), "Major rivers & harbor")
+
+
+def chart_rain_recovery(season, out: Path, tables: Path):
+    d = season.dropna(subset=["days_since_rain"]).copy()
+    d["k"] = d.days_since_rain.astype(int)
+    d["group"] = [waterbody_group(i, w) for i, w in zip(d.site_id, d.waterbody)]
+    kmax = len(RAIN_COLS)
+    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    _mpn_axis(ax)
+    ax.set_ylim(MPN_FLOOR, 3000)
+    ax.set_xlim(-0.5, kmax + 0.5)
+    _quality_bands(ax)
+    rows = []
+    for gname, color in GROUP_COLORS.items():
+        g = d[d.group == gname].groupby("k").mpn.agg(["size", geomean])
+        g = g[g["size"] >= 25]
+        ax.plot(g.index, g["geomean"], color=color, lw=2, marker="o", ms=5, mec=SURFACE, mew=1.2,
+                label=gname, zorder=3)
+        rows += [{"group": gname, "days_since_rain": k, "n_samples": int(r["size"]), "geomean": r["geomean"]}
+                 for k, r in g.iterrows()]
+    allg = d.groupby("k").mpn.agg(n="size", geomean=geomean,
+                                  pct_over=lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean())
+    rows += [{"group": "All sites", "days_since_rain": k, "n_samples": int(r.n), "geomean": r.geomean,
+              "pct_over_limit": r.pct_over} for k, r in allg.iterrows()]
+    _r(pd.DataFrame(rows)).to_csv(tables / "rain_recovery.csv", index=False)
+    labels = ["Same\nday"] + [f"{k} day{'s' if k > 1 else ''}" for k in range(1, kmax)] + \
+             [f"No rain\nin {kmax} days"]
+    ax.set_xticks(range(kmax + 1))
+    ax.set_xticklabels(labels)
+    for k, r in allg.iterrows():
+        ax.text(k, 8.3, f"{r.pct_over:.0f}%", ha="center", fontsize=8, color=INK_2)
+    ax.text(-0.45, 11, f"% of all samples over {SINGLE_SAMPLE_LIMIT}:", fontsize=7.6, color=INK_2, ha="left")
+    ax.grid(axis="x", visible=False)
+    ax.set_xlabel(f"Days since the last day with ≥{WET_WEATHER_INCHES}\" of rain (Central Park)")
+    ax.set_ylabel("Geometric mean\n(MPN / 100 ml, log scale)")
+    ax.set_title("How long after rain does water quality recover?", pad=28)
+    _subtitle(ax, "Regular-season samples. “Same day” rain may have fallen after the sample was taken.")
+    ax.legend(loc="upper right", fontsize=8)
+    _brand_footer(fig)
+    fig.savefig(out)
+    plt.close(fig)
+
+
+# ---- 5. Green infrastructure installations ----------------------------------
+
+def load_gi() -> tuple[pd.DataFrame, pd.Timestamp | None]:
+    """Every green infrastructure asset from the GI_LAYER files in data/: its asset type,
+    category (vegetated / green-grey), whether it's finished (same rule as the map) and, for
+    finished ones, the construction date. Also returns the download date from the file names."""
+    cfg_path = DATA_DIR / "layers.json"
+    if not cfg_path.exists():
+        return pd.DataFrame(), None
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    L = next((l for l in cfg.get("layers", []) if l.get("id") == GI_LAYER), None)
+    if not L or not L.get("complete"):
+        return pd.DataFrame(), None
+    green_grey = set(cfg.get("lists", {}).get(GI_GREEN_GREY_LIST, []))
+    names = L.get("values", {}).get(L.get("title"), {})
+    today = pd.Timestamp.now().normalize()
+    rows, downloaded = [], None
+    for pattern in L["files"]:
+        matches = data_files(pattern)
+        if not matches:
+            continue
+        f = matches[-1]
+        m = re.search(r"(20\d\d)(\d\d)(\d\d)", f.name)
+        if m:
+            d = pd.Timestamp(int(m[1]), int(m[2]), int(m[3]))
+            downloaded = d if downloaded is None else max(downloaded, d)
+        for feat in json.loads(f.read_text(encoding="utf-8")).get("features", []):
+            p = feat.get("properties") or {}
+            t = str(_clean_value(p.get("asset_type")) or "")
+            done, _ = _gi_done(p, L["complete"], L.get("built_date"), today)
+            built = _gi_built_date(p, L["built_date"], today) if done and L.get("built_date") else None
+            rows.append({"asset_type": t, "name": names.get(t, t),
+                         "category": "Green-grey" if t in green_grey else "Vegetated",
+                         "finished": done, "built": built})
+    return pd.DataFrame(rows), downloaded
+
+
+def _gi_type_label(name: str) -> str:
+    """'ROW Infiltration Basin with Concrete Top' -> 'Right-of-way infiltration basin, concrete top'"""
+    if name.startswith("ROW "):
+        name = "Right-of-way " + name[4:]
+    name = name.replace(" with ", ", ")
+    return name[:1] + name[1:].lower()
+
+
+def chart_green_infrastructure(gi: pd.DataFrame, downloaded, out: Path, tables: Path):
+    from matplotlib.gridspec import GridSpec
+    import textwrap
+    cats = list(GI_COLORS)
+    done = gi[gi.finished]
+    dated = done.dropna(subset=["built"])
+    years = dated.built.dt.year.astype(int)
+    last = int(downloaded.year if downloaded is not None else years.max())
+    span = list(range(GI_FIRST_YEAR, last + 1))
+    per_year = dated.groupby([years.clip(lower=GI_FIRST_YEAR), "category"]).size().unstack(fill_value=0)
+    cum = per_year.reindex(span, fill_value=0).reindex(columns=cats, fill_value=0).cumsum()
+    pipe = gi[~gi.finished].category.value_counts().reindex(cats, fill_value=0)
+    t = cum.copy()
+    t.columns = [f"{c.lower()}_cumulative" for c in cats]
+    t["new_this_year"] = per_year.reindex(span, fill_value=0).sum(axis=1)
+    _r(t.rename_axis("year").reset_index()).to_csv(tables / "green_infrastructure_by_year.csv", index=False)
+
+    fig = plt.figure(figsize=(12.6, 5.6))
+    gs = GridSpec(1, 2, width_ratios=[1.75, 1], wspace=0.12, figure=fig)
+    ax = fig.add_subplot(gs[0])
+    x = np.arange(len(span))
+    xp = len(span) + 0.9                       # the pipeline bar, set apart from the years
+    bottom = np.zeros(len(span))
+    for c in cats:
+        ax.bar(x, cum[c].values, 0.78, bottom=bottom, color=GI_COLORS[c], edgecolor=SURFACE, lw=0.8,
+               label=f"{c} (built)", zorder=3)
+        bottom += cum[c].values
+    pb = 0
+    plt.rcParams["hatch.linewidth"] = 0.8
+    for c in cats:
+        ax.bar(xp, pipe[c], 0.78, bottom=pb, facecolor=GI_COLORS[c] + "4d", edgecolor=GI_BORDERS[c],
+               hatch="////", lw=1.1, ls=(0, (3, 2)), zorder=3)
+        pb += pipe[c]
+    top = max(bottom.max(), pb)
+    for i in [i for i, y in enumerate(span) if y % 5 == 0 and y < last - 1] + [len(span) - 1]:
+        ax.text(x[i], bottom[i] + top * 0.012, f"{bottom[i]:,.0f}", ha="center", va="bottom",
+                fontsize=8, color=INK_2)
+    ax.text(xp, pb + top * 0.012, f"{pb:,.0f}", ha="center", va="bottom", fontsize=8, color=INK_2)
+    ax.set_xticks(list(x) + [xp])
+    ax.set_xticklabels([f"’{y % 100:02d}" if y != last else f"{y}*" for y in span] + ["Pipeline"],
+                       fontsize=8)
+    for lab in ax.get_xticklabels()[-2:]:
+        lab.set_fontweight("semibold")
+    ax.set_xlim(-0.7, xp + 0.7)
+    ax.set_ylim(0, top * 1.1)
+    ax.yaxis.set_major_formatter(FuncFormatter(_fmt_int))
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("Installations built (running total)")
+    ax.set_title("Green infrastructure installations in NYC", pad=28)
+    _subtitle(ax, f"Running total of finished installations by the year built, and projects still in design or construction.")
+    handles = [Patch(facecolor=GI_COLORS[c], edgecolor=SURFACE, label=c) for c in cats] + \
+              [Patch(facecolor="#ffffff", edgecolor=GI_BORDERS["Green-grey"], hatch="////", ls=(0, (3, 2)),
+                     label="Pipeline (in design or construction)")]
+    ax.legend(handles=handles, loc="upper left", fontsize=8.5)
+    undated = len(done) - len(dated)
+    early = int((years < GI_FIRST_YEAR).sum())
+    notes = [f"* {last} as of the data download"
+             + (f" ({downloaded:%b %-d, %Y})" if downloaded is not None else "") + "."]
+    if early:
+        notes.append(f"’{GI_FIRST_YEAR % 100:02d} includes {early} built earlier.")
+    if undated:
+        notes.append(f"{undated} finished installations without a valid construction date aren't counted.")
+    ax.annotate("\n".join(textwrap.wrap("  ".join(notes), 110)), xy=(0, 0), xycoords="axes fraction", xytext=(0, -30),
+                textcoords="offset points", fontsize=7.6, color=INK_2, va="top", ha="left")
+
+    # Right: most common types among finished installations
+    axp = fig.add_subplot(gs[1])
+    counts = done.groupby(["name", "category"]).size().sort_values(ascending=False)
+    top_t = counts.iloc[:GI_TOP_TYPES]
+    other = int(counts.iloc[GI_TOP_TYPES:].sum())
+    labels = [_gi_type_label(n) for n, _ in top_t.index] + (["Other types"] if other else [])
+    vals = list(top_t.values) + ([other] if other else [])
+    shades = {"Vegetated": ["#2b8a3e", "#4fa85d", "#78c083", "#a3d6a9", "#c6e6c9"],
+              "Green-grey": ["#9aa892", "#b5c0ae", "#cdd5c8", "#e0e5dc"]}
+    used = {c: 0 for c in cats}
+    colors = []
+    for _, c in top_t.index:
+        colors.append(shades[c][min(used[c], len(shades[c]) - 1)])
+        used[c] += 1
+    if other:
+        colors.append("#e7e6e0")
+    tot = sum(vals)
+    wedges, _ = axp.pie(vals, colors=colors, startangle=90, counterclock=False,
+                        wedgeprops={"edgecolor": SURFACE, "linewidth": 1.5}, radius=1.0)
+    for w, v in zip(wedges, vals):          # percentages inside the larger slices
+        if v / tot >= 0.06:
+            ang = np.deg2rad((w.theta1 + w.theta2) / 2)
+            dark = w.get_facecolor()[:3] in [matplotlib.colors.to_rgb(c) for c in ("#2b8a3e", "#4fa85d")]
+            axp.text(0.66 * np.cos(ang), 0.66 * np.sin(ang), f"{100 * v / tot:.0f}%", ha="center",
+                     va="center", fontsize=9, fontweight="semibold", color=SURFACE if dark else INK)
+    key = [Patch(facecolor=c, edgecolor="#c3c2b7" if c == "#e7e6e0" else c,
+                 label=f"{lab}  ·  {v:,} ({100 * v / tot:.0f}%)") for c, lab, v in zip(colors, labels, vals)]
+    axp.legend(handles=key, loc="upper center", bbox_to_anchor=(0.5, -0.03), ncol=1, fontsize=8,
+               handlelength=1.1, handleheight=1.1, labelspacing=0.45, borderaxespad=0)
+    axp.set_aspect("equal")
+    axp.set_title("Most common types of finished installations", fontsize=10.5, pad=24, loc="center")
+    axp.annotate("Green shades are vegetated types, gray-green shades green-grey", xy=(0.5, 1.0),
+                 xycoords="axes fraction", xytext=(0, 6), textcoords="offset points", ha="center",
+                 va="bottom", fontsize=8, color=INK_2)
+    _r(counts.rename("installations").reset_index()).to_csv(tables / "green_infrastructure_types.csv",
+                                                             index=False)
+    src = "Green infrastructure: NYC DEP via NYC Open Data"
+    if downloaded is not None:
+        src += f", downloaded {downloaded:%b %-d, %Y}"
+    _brand_footer(fig, note=src)
+    fig.savefig(out)
+    plt.close(fig)
+
+
+# ---- 6. Latest 30 days, by waterbody ----------------------------------------
+
+def chart_latest_window(samples, win, out: Path, tables: Path):
     start, end = win.window_start.iloc[0], win.window_end.iloc[0]
-    fig_h = 0.2 * len(w) + 1.6
-    fig, ax = plt.subplots(figsize=(10, fig_h))
+    s = samples[(samples.date >= start) & (samples.date <= end)]
+    site_gm = s.groupby(["waterbody", "site_id"]).mpn.agg(gm=geomean, n="size").reset_index()
+    wb = s.groupby("waterbody").agg(geomean=("mpn", geomean), n_samples=("mpn", "size"),
+                                    n_sites=("site_id", "nunique"),
+                                    pct_over=("mpn", lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean()))
+    wb = wb.sort_values("geomean")
+    wb.assign(window_start=start, window_end=end).pipe(_r).to_csv(tables / "latest_30_days_by_waterbody.csv")
+
+    fig, ax = plt.subplots(figsize=(10, 0.3 * len(wb) + 1.6))
     _mpn_axis(ax, "x")
-    y = np.arange(len(w))
-    ax.set_ylim(len(w) - 0.4, -0.8)
+    ax.set_ylim(len(wb) - 0.4, -0.6)
     _quality_bands(ax, axis="x")
-    full = (w.n >= MIN_SAMPLES_FOR_GEOMEAN).values
-    ax.hlines(y, MPN_FLOOR, w.geomean, color=GRID, lw=0.8, zorder=1)
-    ax.scatter(w.geomean[full], y[full], s=40, color=SERIES, edgecolor=SURFACE, lw=1.5, zorder=3)
-    ax.scatter(w.geomean[~full], y[~full], s=40, facecolor=SURFACE, edgecolor=SERIES, lw=1.5, zorder=3)
-    _right_col(ax, -1.2, "Geomean", color=INK, fontweight="bold")
-    _right_col(ax, -1.2, "Samples", x=1.1, color=INK, fontweight="bold")
-    for yi, (_, r) in zip(y, w.iterrows()):
-        _right_col(ax, yi, f"{r.geomean:,.0f}", color=INK, fontsize=7.5)
-        _right_col(ax, yi, f"{r.n}", x=1.1, fontsize=7.5)
+    ypos = {w: i for i, w in enumerate(wb.index)}
+    ax.scatter(site_gm.gm, site_gm.waterbody.map(ypos), s=22, color=SERIES, alpha=0.35, lw=0, zorder=2)
+    full = (wb.n_samples >= MIN_SAMPLES_FOR_GEOMEAN).values
+    y = np.arange(len(wb))
+    ax.scatter(wb.geomean[full], y[full], s=70, color=SERIES, edgecolor=SURFACE, lw=2, zorder=3)
+    ax.scatter(wb.geomean[~full], y[~full], s=70, facecolor=SURFACE, edgecolor=SERIES, lw=2, zorder=3)
+    _right_col(ax, -1.0, "Geomean", color=INK, fontweight="bold")
+    _right_col(ax, -1.0, f"% over {SINGLE_SAMPLE_LIMIT}", x=1.095, color=INK, fontweight="bold")
+    _right_col(ax, -1.0, "Sites · samples", x=1.2, color=INK, fontweight="bold")
+    for i, (w, r) in enumerate(wb.iterrows()):
+        _right_col(ax, i, f"{r.geomean:,.0f}", color=INK, fontsize=8.5)
+        _right_col(ax, i, f"{r.pct_over:.0f}%", x=1.095)
+        _right_col(ax, i, f"{int(r.n_sites)} · {int(r.n_samples)}", x=1.2)
     ax.set_yticks(y)
-    ax.set_yticklabels(w.site, fontsize=7.2)
+    ax.set_yticklabels(wb.index, fontsize=8.5)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("30-day geometric mean, MPN / 100 ml (log scale)")
-    ax.set_title(f"30-day geometric mean, {start:%b %-d} – {end:%b %-d, %Y}", pad=44)
-    ax.annotate(f"Same calculation as the GeoMean tabs. Cleanest at top. Hollow dot = fewer than "
-                f"{MIN_SAMPLES_FOR_GEOMEAN} samples in the window.", xy=(0, 1),
+    ax.set_title(f"Water quality over the latest 30 days, {start:%b %-d} – {end:%b %-d, %Y}", pad=44)
+    ax.annotate(f"Large dot = all samples in the waterbody; small dots = individual sites. Cleanest at top. "
+                f"Hollow dot = fewer than {MIN_SAMPLES_FOR_GEOMEAN} samples.", xy=(0, 1),
                 xycoords="axes fraction", xytext=(0, 24), textcoords="offset points",
                 fontsize=8.8, color=INK_2)
     _brand_footer(fig)
@@ -911,7 +1200,7 @@ def chart_latest_window(win, sites, out: Path):
     plt.close(fig)
 
 
-# ---- 6. Per-site time series PDF -------------------------------------------
+# ---- 8. Per-site time series PDF -------------------------------------------
 
 def _season_x(dates: pd.Series, seasons: list[int]) -> pd.Series:
     """Place each date inside its season's slot: season i spans x = i .. i+1."""
@@ -926,6 +1215,58 @@ def _season_x(dates: pd.Series, seasons: list[int]) -> pd.Series:
 def site_pdf_name(site_id: int) -> str:
     """Path (relative to the output folder) of a site's own time-series PDF."""
     return f"sites/site-{int(site_id):03d}.pdf"
+
+
+def site_geomean_chart(g, srow, heading: str, place: str):
+    """Page 1 of each site's PDF: the seasonal geometric mean as a simple line over the years,
+    each point colored good / advisory / poor and labeled with its value."""
+    by = g.groupby("year").mpn.agg(gm=geomean, n="size").reset_index()
+    by["year"] = by.year.astype(int)
+    years = list(range(int(by.year.min()), int(by.year.max()) + 1))
+    fig, ax = plt.subplots(figsize=(11, 4.8))
+    _mpn_axis(ax)
+    top = 5000 if by.gm.max() < 2500 else MPN_CEIL
+    ax.set_ylim(MPN_FLOOR, top)
+    ax.set_xlim(years[0] - 0.6, years[-1] + 0.6)
+    _quality_bands(ax)
+    # line, broken where a season wasn't sampled
+    run = [by.iloc[0]]
+    for (_, a), (_, b) in zip(by.iterrows(), by.iloc[1:].iterrows()):
+        if b.year - a.year == 1:
+            run.append(b)
+        else:
+            ax.plot([r.year for r in run], [r.gm for r in run], color=SERIES, lw=2, zorder=3,
+                    solid_capstyle="round")
+            run = [b]
+    ax.plot([r.year for r in run], [r.gm for r in run], color=SERIES, lw=2, zorder=3,
+            solid_capstyle="round")
+    for _, r in by.iterrows():
+        c = CATEGORY_COLORS[category(r.gm)]
+        few = r.n < MIN_SAMPLES_FOR_GEOMEAN
+        ax.scatter([r.year], [r.gm], s=70, zorder=4, linewidths=2 if few else 1.5,
+                   facecolor=SURFACE if few else c, edgecolor=c if few else SURFACE)
+        ax.annotate(f"{r.gm:,.0f}", (r.year, r.gm), xytext=(0, 9), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=8.5, color=INK, zorder=5,
+                    bbox=dict(boxstyle="square,pad=0.1", fc=SURFACE, ec="none", alpha=0.7))
+    sampled = set(by.year)
+    ax.set_xticks(years)
+    ax.set_xticklabels([str(y) for y in years], fontsize=8.5 if len(years) < 14 else 7.8)
+    for lab, y in zip(ax.get_xticklabels(), years):
+        if y not in sampled:
+            lab.set_color("#b3b9c6")
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("Seasonal geometric mean\n(MPN / 100 ml, log scale)")
+    ax.set_xlabel("Season  (gray year = not sampled)" if len(sampled) < len(years) else "Season", fontsize=8.5)
+    ax.set_title(heading, pad=28)
+    _subtitle(ax, f"{place} · Site ID {srow.site_id} · Seasonal geometric mean of each season's "
+                  f"regular samples (May–early October)")
+    handles = [Line2D([], [], marker="o", ls="", ms=8, mfc=CATEGORY_COLORS[k], mec=SURFACE,
+                      label=CATEGORY_LABELS[k]) for k in ("good", "advisory", "poor")]
+    handles.append(Line2D([], [], marker="o", ls="", ms=8, mfc=SURFACE, mec=INK_2, mew=1.8,
+                          label=f"Fewer than {MIN_SAMPLES_FOR_GEOMEAN} samples that season"))
+    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0, -0.2), ncols=4, fontsize=8)
+    _brand_footer(fig, logo_height_in=0.32)
+    return fig
 
 
 def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) -> dict[int, str]:
@@ -944,7 +1285,10 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             seasons = sorted(int(y) for y in g.year.unique())
             gx = g.assign(x=_season_x(g.date, seasons))
 
-            fig, ax = plt.subplots(figsize=(11, 4.8))
+            heading, place = popup_heading(srow.site, srow.waterbody, srow.borough, srow.neighborhood)
+            fig1 = site_geomean_chart(g, srow, heading, place)        # page 1: simple line
+
+            fig, ax = plt.subplots(figsize=(11, 4.8))                  # page 2: every sample
             _mpn_axis(ax)
             ax.set_xlim(0, len(seasons))
             _quality_bands(ax)
@@ -970,10 +1314,12 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             ax.grid(axis="x", visible=False)
             ax.set_xlabel("Season  (number underneath = that season's geometric mean)", fontsize=8.5)
             ax.set_ylabel("Enterococcus, MPN / 100 ml (log)")
-            heading, place = popup_heading(srow.site, srow.waterbody, srow.borough, srow.neighborhood)
-            ax.set_title(heading, pad=28)
+            ax.set_title(f"{heading}: every sample", pad=28)
             st = summarize(g)
-            cls = f" · DEC class {srow.dec_class}" if srow.dec_class else ""
+            if getattr(srow, "nj_class", ""):
+                cls = f" · NJ DEP class {srow.nj_class}"
+            else:
+                cls = f" · DEC class {srow.dec_class}" if srow.dec_class else ""
             off = len(allg) - len(g)
             off_txt = f" · {off} off-season sample{'s' if off != 1 else ''} not shown" if off else ""
             _subtitle(ax, f"{place} · Site ID {srow.site_id}{cls} · {st.n:,} samples · overall "
@@ -985,13 +1331,17 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             ax.legend(handles, labels_, loc="upper left", bbox_to_anchor=(0, -0.2), ncols=4,
                       fontsize=8)
             _brand_footer(fig, logo_height_in=0.32)
-            pdf.savefig(fig)
             rel = site_pdf_name(srow.site_id)
-            fig.savefig(out.parent / rel)
+            with PdfPages(out.parent / rel) as one:       # the site's own two-page PDF
+                for f_ in (fig1, fig):
+                    one.savefig(f_)
+                    pdf.savefig(f_)
             made[int(srow.site_id)] = rel
             if png_dir is not None:
                 fn = re.sub(r"[^A-Za-z0-9]+", "_", f"{srow.site_id:03d}_{srow.site}").strip("_")
-                fig.savefig(png_dir / f"{fn}.png")
+                fig1.savefig(png_dir / f"{fn}_geomean.png")
+                fig.savefig(png_dir / f"{fn}_samples.png")
+            plt.close(fig1)
             plt.close(fig)
     return made
 
@@ -1070,6 +1420,8 @@ def make_favicons(emblem: Path, out: Path):
     sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2), im)
     sq.resize((32, 32), Image.LANCZOS).save(out / "favicon-32.png", optimize=True)
+    (out / "assets").mkdir(exist_ok=True)
+    sq.resize((192, 192), Image.LANCZOS).save(out / "assets" / "swim-emblem-192.png", optimize=True)
     sq.save(out / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     touch = Image.new("RGBA", (side, side), (255, 255, 255, 255))
     pad = int(side * 0.12)
@@ -1132,6 +1484,40 @@ def popup_heading(site: str, waterbody: str, borough: str, town: str) -> tuple[s
 # ---- Extra map layers from data/ ------------------------------------------------
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+# data/ is sorted into one folder per kind of layer (cwqt/, sewers_stormwater/, green_infrastructure/,
+# disadvantaged_communities/, flooding/); file patterns in layers.json include the folder, e.g.
+# "flooding/nj_cafe_4ft_*.geojson". layers.json and data_sources.csv stay at the top of data/.
+
+
+def data_files(pattern: str) -> list[Path]:
+    """Files in data/ matching a pattern such as "flooding/nj_cafe_4ft_*.geojson", oldest name first
+    (so the last one is the newest dated download). If nothing matches where the pattern says, any
+    subfolder is searched too, so a file moved to another folder is still found."""
+    matches = list(DATA_DIR.glob(pattern)) or list(DATA_DIR.glob("**/" + pattern))
+    if not matches and "/" in pattern:
+        matches = list(DATA_DIR.glob("**/" + pattern.rsplit("/", 1)[1]))
+    return sorted(matches, key=lambda f: (f.name, f.as_posix()))
+
+
+# Per-site links to each site's raw results sheet ("See raw data" in the map popups).
+# Any CSV in data/ matching this name, with a site_id column and a link column.
+SITE_LINKS_FILE = "cwqt/CWQT_Sites_GoogleMyMap*.csv"
+SITE_LINKS_COLUMN = "results_sheet_url"
+
+
+def load_site_links() -> dict[int, str]:
+    """{site_id: raw-results link} from data/cwqt/CWQT_Sites_GoogleMyMap.csv (newest match wins)."""
+    matches = data_files(SITE_LINKS_FILE)
+    if not matches:
+        return {}
+    links = {}
+    with open(matches[-1], newline="", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            sid_, url = (r.get("site_id") or "").strip(), (r.get(SITE_LINKS_COLUMN) or "").strip()
+            if re.fullmatch(r"\d+", sid_) and url.startswith("https://"):
+                links[int(sid_)] = url
+    print(f"  raw-data links for {len(links)} sites from {matches[-1].name}")
+    return links
 
 
 def _simplify(points, tol):
@@ -1158,15 +1544,36 @@ def _simplify(points, tol):
     return out if len(out) >= 4 else pts
 
 
-def _slim_geometry(g, tol=1e-5, nd=5):
+def _ring_area_m2(ring) -> float:
+    """Approximate area of a lon/lat ring in square meters (fine at New York's latitude)."""
+    a = np.asarray(ring, dtype=float)[:, :2]
+    if len(a) < 3:
+        return 0.0
+    x, y = a[:, 0] * 84_400, a[:, 1] * 110_950          # meters per degree at about 40.7° N
+    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+
+
+def _slim_geometry(g, tol=1e-5, nd=5, min_area=0):
+    """Round coordinates and simplify outlines. min_area (square meters): leave out polygon parts
+    and holes smaller than this (specks left over from raster-based flood maps)."""
     t, c = g["type"], g["coordinates"]
-    rnd = lambda arr: [[round(float(x), nd), round(float(y), nd)] for x, y in arr]
+    rnd = lambda arr: [[round(float(x), nd), round(float(y), nd)] for x, y, *_ in arr]
+
+    def poly(rings):
+        if min_area:
+            if not rings or _ring_area_m2(rings[0]) < min_area:
+                return None
+            rings = rings[:1] + [r for r in rings[1:] if _ring_area_m2(r) >= min_area]
+        return [rnd(_simplify([q[:2] for q in r], tol)) for r in rings]
+
     if t == "Point":
         return {"type": t, "coordinates": [round(float(c[0]), nd), round(float(c[1]), nd)]}
     if t == "Polygon":
-        return {"type": t, "coordinates": [rnd(_simplify(r, tol)) for r in c]}
+        p = poly(c)
+        return {"type": t, "coordinates": p} if p else None
     if t == "MultiPolygon":
-        return {"type": t, "coordinates": [[rnd(_simplify(r, tol)) for r in poly] for poly in c]}
+        ps = [p for p in (poly(x) for x in c) if p]
+        return {"type": t, "coordinates": ps} if ps else None
     if t == "LineString":
         return {"type": t, "coordinates": rnd(_simplify(c, tol))}
     if t == "MultiLineString":
@@ -1187,6 +1594,294 @@ def _clean_value(v):
     return v
 
 
+def _gi_built_date(raw, built, today):
+    """The construction date of a feature, or None if it's missing or implausible
+    (before built_date's min_year, e.g. the 1899-12-30 "no date" placeholder, or in the future)."""
+    d = next((raw.get(k) for k in built["fields"] if raw.get(k)), None)
+    d = pd.to_datetime(d, errors="coerce") if d else pd.NaT
+    return d if pd.notna(d) and built.get("min_year", 0) <= d.year and d <= today else None
+
+
+def _status_group(status: str) -> str:
+    """The status group DEP derives from a detailed status (true in every row of the Point Layer,
+    Porous Pavement and Medians files)."""
+    if status.startswith("Constructed"):
+        return "Constructed"
+    return "In Construction" if status == "In Construction" else "Final Design"
+
+
+def _gi_done(raw, complete, built, today):
+    """Is a green infrastructure feature finished? Returns (done, status text for the popup).
+    A feature is finished when its status starts with complete["starts_with"]. If the file also
+    has a status group (complete["group_field"]) that disagrees, as happens in Regulated Projects,
+    the construction date breaks the tie: finished only with a valid construction date."""
+    status = str(raw.get(complete["field"]) or "").strip()
+    done = status.startswith(complete["starts_with"])
+    group = str(raw.get(complete.get("group_field", "")) or "").strip()
+    if status and group and _status_group(status) != group:
+        if (group == "Constructed") != done:
+            done = bool(built) and _gi_built_date(raw, built, today) is not None
+        return done, f"{status} (status group: {group})"
+    return done, status or None
+
+
+# ---- Helpers for data/layers.json: filters, field mapping and value formatting -------------
+
+def _ci(v) -> str:
+    return str(v).strip().casefold() if v is not None else ""
+
+
+def _ci_place(v) -> str:
+    """_ci, with the abbreviations some files use in place names spelled out, so "WAYNE TWP" and
+    "Wayne Township" (or "HALEDON BORO" and "Haledon Borough") count as the same name."""
+    t = _ci(v)
+    return re.sub(r"\bboro\b\.?", "borough", re.sub(r"\btwp\b\.?", "township", t)) if t else t
+
+
+_list_sets: dict = {}
+
+
+def _list_set(lists: dict, name: str) -> set:
+    key = (id(lists), name)
+    if key not in _list_sets:
+        _list_sets[key] = {_ci_place(x) for x in lists.get(name, ())}
+    return _list_sets[key]
+
+
+def _match(cond, props: dict, lists: dict) -> bool:
+    """Does a feature pass a "where" filter? cond is one condition, a list (all must pass),
+    {"all": [...]} or {"any": [...]}. A condition names a "field" and one test: equals,
+    not_equals, in / not_in (a list written in place), in_list / not_in_list (the name of a list
+    under "lists"), contains / not_contains. Text is compared ignoring case; in_list also treats
+    TWP / BORO as Township / Borough."""
+    if not cond:
+        return True
+    if isinstance(cond, list):
+        return all(_match(c, props, lists) for c in cond)
+    if "all" in cond:
+        return all(_match(c, props, lists) for c in cond["all"])
+    if "any" in cond:
+        return any(_match(c, props, lists) for c in cond["any"])
+    v = _ci(_clean_value(props.get(cond["field"])))
+    in_list = lambda name: _ci_place(v) in _list_set(lists, name)
+    tests = {
+        "equals": lambda t: v == _ci(t), "not_equals": lambda t: v != _ci(t),
+        "in": lambda t: v in {_ci(x) for x in t}, "not_in": lambda t: v not in {_ci(x) for x in t},
+        "in_list": in_list, "not_in_list": lambda t: not in_list(t),
+        "contains": lambda t: _ci(t) in v, "not_contains": lambda t: _ci(t) not in v,
+    }
+    return all(fn(cond[k]) for k, fn in tests.items() if k in cond)
+
+
+_ABBREV = {"TWP": "Township", "TWSP": "Township", "BORO": "Borough", "BORO.": "Borough",
+           "CNTY": "County", "CO": "County", "CO.": "County", "TWN": "Town", "VLG": "Village",
+           "AUTH": "Authority", "AUTH.": "Authority", "DEPT": "Department", "DEPT.": "Department",
+           "DIV": "Division", "DIV.": "Division", "TWP.": "Township"}
+_KEEP_UPPER = {"NJ", "NJDOT", "NJDEP", "NJT", "NY", "NYC", "NYS", "US", "USA", "MUA", "UA", "DPW",
+               "PVSC", "BOE", "II", "III", "IV", "LLC", "PSE&G", "MTA", "PANYNJ", "RCP", "CMP",
+               "HDPE", "PVC", "VCP", "ERCP", "DIP", "CIP", "MS4", "CSO", "VA", "NJIT", "RWJ"}
+
+
+def _pretty_name(v: str) -> str:
+    """'WAYNE TWP' -> 'Wayne Township', 'NJ TURNPIKE AUTHORITY' -> 'NJ Turnpike Authority'.
+    Text that isn't all capitals is left alone."""
+    if not v or v != v.upper():
+        return v
+    words = []
+    for i, w in enumerate(v.split()):
+        u = w.upper()
+        words.append(_ABBREV.get(u) or (u if u in _KEEP_UPPER else
+                     w.lower() if i and u in {"OF", "AND", "THE", "FOR", "AT"}
+                     else "-".join(x.capitalize() for x in w.split("-"))))
+    return " ".join(words)
+
+
+def _num_or_none(v):
+    try:
+        f = float(str(v).replace(",", "").replace("%", ""))
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+_NYC_COUNTY = {"Kings": "Kings (Brooklyn)", "New York": "New York (Manhattan)",
+               "Richmond": "Richmond (Staten Island)", "Bronx": "Bronx", "Queens": "Queens"}
+
+
+def _format_value(v, how: str):
+    """Formats for "format" in data/layers.json. Returns None to leave the field out."""
+    if v is None:
+        return None
+    n = _num_or_none(v)
+    if how == "title":       # ALL CAPS -> Title Case (other text is left alone)
+        s = str(v)
+        return s.title().replace("'S ", "'s ") if s == s.upper() and any(c.isalpha() for c in s) else s
+    if how == "name":
+        return _pretty_name(str(v))
+    if how == "yesno":
+        return {"y": "Yes", "yes": "Yes", "n": "No", "no": "No"}.get(_ci(v), v)
+    if how == "pct":         # 45.2 -> "45%"
+        return None if n is None else f"{n:.0f}%"
+    if how == "int":         # 1234.0 -> "1,234"
+        return None if n is None else f"{n:,.0f}"
+    if how == "dec1":        # 25.2272 -> "25.2"
+        return None if n is None else f"{n:.1f}"
+    if how == "ordinal":     # 0.6024 (a fraction) -> "60th"
+        if n is None:
+            return None
+        k = int(round(n * 100))
+        suf = "th" if 10 <= k % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(k % 10, "th")
+        return f"{k}{suf}"
+    if how == "inches":      # 15 -> "15 in"; 0 or negative (e.g. -999) means unknown
+        return None if n is None or n <= 0 else f"{n:g} in"
+    if how == "nyc_county":  # "Kings" -> "Kings (Brooklyn)"
+        return _NYC_COUNTY.get(str(v), v)
+    return v
+
+
+_props_cache: dict = {}
+_lookup_misses: dict = {}
+
+
+def _file_props(path: Path) -> list[dict]:
+    if path not in _props_cache:
+        _props_cache[path] = [f.get("properties") or {}
+                              for f in json.loads(path.read_text(encoding="utf-8")).get("features", [])]
+    return _props_cache[path]
+
+
+def _lookup_table(spec: dict) -> dict:
+    """{key: value} from another file in data/, e.g. municipality -> county. Keys that map to
+    more than one value are left out rather than guessed (and reported if a feature needs one)."""
+    matches = data_files(spec["file"])
+    if not matches:
+        print(f"  note: lookup file {spec['file']} not found in data/")
+        return {}
+    seen: dict = {}
+    ignore = {_ci(x) for x in spec.get("ignore", [])}     # values that mean "unknown", e.g. "0"
+    for p in _file_props(matches[-1]):
+        k, v = _ci(_clean_value(p.get(spec["key"]))), _clean_value(p.get(spec["value"]))
+        if k and v is not None and _ci(v) not in ignore:
+            seen.setdefault(k, set()).add(str(v))
+    return {k: next(iter(vs)) for k, vs in seen.items() if len(vs) == 1}   # ambiguous names: no match
+
+
+def _normalize(raw: dict, src: dict, lookups: dict) -> dict:
+    """Rename a source file's fields to the layer's field names using the source's "map":
+    {layer field: source field} or {layer field: {"value": constant}} or
+    {layer field: {"from": field, "map": {code: value}, "default": value}} or
+    {layer field: {"lookup": {"file", "key", "value", "match"}}}, or a list of any of these
+    (the first one that gives a value wins)."""
+    if not src.get("map"):
+        return dict(raw)
+    out = {}
+    missing = {k: {_ci(x) for x in v} for k, v in src.get("missing", {}).items()}
+
+    def one(key, how):
+        if isinstance(how, str):
+            v = _clean_value(raw.get(how))
+        elif "value" in how:
+            v = how["value"]
+        elif "lookup" in how:
+            m = _clean_value(raw.get(how["lookup"]["match"]))
+            v = lookups[_lookup_key(how)].get(_ci(m))
+            if v is None and m is not None:
+                _lookup_misses.setdefault(key, set()).add(str(m))
+        else:
+            code = _clean_value(raw.get(how["from"]))
+            v = {_ci(k): x for k, x in how.get("map", {}).items()}.get(_ci(code), how.get("default", code))
+        return None if v is not None and _ci(v) in missing.get(key, ()) else v
+
+    for key, how in src["map"].items():
+        out[key] = next((v for v in (one(key, h) for h in (how if isinstance(how, list) else [how]))
+                         if v is not None), None)
+    return out
+
+
+def _lookup_key(how: dict) -> str:
+    return json.dumps(how["lookup"], sort_keys=True)
+
+
+def _lookup_specs(src: dict) -> list[dict]:
+    hows = []
+    for how in src.get("map", {}).values():
+        hows += how if isinstance(how, list) else [how]
+    return [h for h in hows if isinstance(h, dict) and "lookup" in h]
+
+
+def _rings_of(g) -> list:
+    """Outer rings of a Polygon / MultiPolygon (holes are ignored: good enough to place a feature)."""
+    if not g:
+        return []
+    if g["type"] == "Polygon":
+        return g["coordinates"][:1]
+    if g["type"] == "MultiPolygon":
+        return [poly[0] for poly in g["coordinates"] if poly]
+    return []
+
+
+def _in_ring(x, y, ring) -> bool:
+    inside, j = False, len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i][0], ring[i][1]
+        xj, yj = ring[j][0], ring[j][1]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _mask(spec: dict, lists: dict) -> list:
+    """The shapes named by a source's "drop_inside": [(bbox, ring), ...], simplified to ~5 m."""
+    matches = data_files(spec["file"])
+    if not matches:
+        print(f"  note: drop_inside file {spec['file']} not found in data/; nothing dropped")
+        return []
+    parts = []
+    for feat in json.loads(matches[-1].read_text(encoding="utf-8")).get("features", []):
+        if not _match(spec.get("where"), feat.get("properties") or {}, lists):
+            continue
+        for ring in _rings_of(feat.get("geometry")):
+            r = np.asarray(_simplify([q[:2] for q in ring], 5e-5)).tolist()
+            if len(r) >= 4:
+                xs, ys = [q[0] for q in r], [q[1] for q in r]
+                parts.append(((min(xs), min(ys), max(xs), max(ys)), r))
+    return parts
+
+
+def _mostly_inside(g, mask: list, samples: int = 15) -> bool:
+    """True when most of a few points spread along the feature's outline fall inside the mask."""
+    pts = []
+    for ring in _rings_of(g) or ([g["coordinates"]] if g and g["type"] == "Point" else []):
+        step = max(1, len(ring) // samples)
+        pts += ring[::step][:samples]
+    if not pts:
+        return False
+    hits = 0
+    for x, y, *_ in pts:
+        if any(b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_ring(x, y, r) for b, r in mask):
+            hits += 1
+    return hits * 2 > len(pts)
+
+
+def _info_html(lines) -> str:
+    """layers.json "info" (a list of lines) -> HTML for the map's "i" box. A line starting with "- "
+    is a bullet; **text** is bold. Everything else is escaped, so plain text is safe to write."""
+    out, items = [], []
+    bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))
+    for line in ([lines] if isinstance(lines, str) else lines or []):
+        if line.startswith("- "):
+            items.append(f"<li>{bold(line[2:])}</li>")
+            continue
+        if items:
+            out.append("<ul>" + "".join(items) + "</ul>")
+            items = []
+        out.append(f"<p>{bold(line)}</p>")
+    if items:
+        out.append("<ul>" + "".join(items) + "</ul>")
+    return "".join(out)
+
+
 def build_data_layers(out: Path) -> list[dict]:
     """Turn the files listed in data/layers.json into small GeoJSON files in out/layers/
     (only the fields the popups use, coordinates rounded to ~1 m, outlines simplified).
@@ -1195,21 +1890,45 @@ def build_data_layers(out: Path) -> list[dict]:
     if not cfg_path.exists():
         return []
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    lists = {k: set(v) for k, v in cfg.get("lists", {}).items() if isinstance(v, list)}
+    today = pd.Timestamp.now().normalize()
     layer_dir = out / "layers"
     layer_dir.mkdir(parents=True, exist_ok=True)
     metas = []
     for L in cfg.get("layers", []):
-        files = []
-        for pattern in L["files"]:
-            matches = sorted(DATA_DIR.glob(pattern))
-            if matches:
-                files.append(matches[-1])          # newest dated download wins
+        # A layer reads its own "files" and/or several "sources", each with its own files, field
+        # names ("map") and filter ("where"), e.g. NYC and New Jersey outfalls in one layer.
+        sources = ([{"files": L["files"]}] if L.get("files") else []) + L.get("sources", [])
+        jobs, file_label = [], {}
+        for src in sources:
+            for pattern in src["files"]:
+                matches = data_files(pattern)
+                if matches:
+                    jobs.append((src, matches[-1]))    # newest dated download wins
+                    file_label[matches[-1]] = {**L.get("file_labels", {}),
+                                               **src.get("file_labels", {})}.get(pattern)
+                else:
+                    print(f"  note: no file in data/ matches {pattern} (layer '{L['name']}')")
+        files = [f for _, f in jobs]
         if not files:
-            print(f"  note: no file in data/ matches layer '{L['name']}' ({', '.join(L['files'])}); skipped")
+            print(f"  note: no file in data/ matches layer '{L['name']}'; skipped")
             continue
         cats = L.get("categories")
         values = L.get("values", {})
-        keep = [k for k in [L.get("title")] + list(L.get("fields", {})) if k]
+        complete, built = L.get("complete"), L.get("built_date")
+        only = L.get("only")              # "complete" or "pipeline": keep just those features
+        # Fields made here rather than read from the file: "_source" (the file's label),
+        # "_done" (1 = finished, 0 = in design/construction), "_built" (month and year finished)
+        # and "_status" (the status, noting the status group when the two disagree)
+        made = ["_source"] if L.get("file_labels") else []
+        made += ["_done"] if complete and not only else []
+        keep = [k for k in [L.get("title"), L.get("subtitle"), L.get("contacts")] + list(L.get("fields", {}))
+                + made if k]
+        keep = list(dict.fromkeys(keep))
+        if not built:
+            keep = [k for k in keep if k != "_built"]
+        where = L.get("where")
+        unlisted = {}
         if cats and cats["field"] not in keep:
             keep.append(cats["field"])
         # Compact format: every distinct value is stored once in "s" and features refer to it
@@ -1223,46 +1942,107 @@ def build_data_layers(out: Path) -> list[dict]:
                 strings.append(v)
             return index[v]
 
-        rows, kinds = [], set()
-        for f in files:
+        rows, kinds, counts = [], set(), {}
+        for src, f in jobs:
+            lookups = {_lookup_key(h): _lookup_table(h["lookup"]) for h in _lookup_specs(src)}
+            # drop_inside: leave out features lying mostly inside other shapes (e.g. FEMA flood zones in
+            # the Passaic County towns the portal doesn't cover, which the FEMA file has no town for)
+            mask = _mask(src["drop_inside"], lists) if src.get("drop_inside") else None
+            n_dropped = 0
+            src_values = {k: {_ci(c): x for c, x in m.items()} for k, m in src.get("values", {}).items()}
+            fmt = {**L.get("format", {}), **src.get("format", {})}
+            n_before = len(rows)
             for feat in json.loads(f.read_text(encoding="utf-8")).get("features", []):
                 g = feat.get("geometry")
                 if not g or not g.get("coordinates"):
                     continue
-                raw = feat.get("properties") or {}
+                raw = _normalize(feat.get("properties") or {}, src, lookups)
+                if not _match(src.get("where"), raw, lists):
+                    continue
+                if mask and _mostly_inside(g, mask):
+                    n_dropped += 1
+                    continue
+                if where and ("any" in where or "all" in where or isinstance(where, list)):
+                    if not _match(where, raw, lists):
+                        continue
+                elif where:   # e.g. only labs whose status is "Active"
+                    if not _match(where, raw, lists):
+                        continue
+                    wv = str(_clean_value(raw.get(where["field"])) or "")
+                    if "note_unless_in" in where and wv not in lists.get(where["note_unless_in"], set()):
+                        unlisted[wv or "(blank)"] = unlisted.get(wv or "(blank)", 0) + 1
+                raw = dict(raw)
+                raw["_source"] = file_label.get(f)
+                if complete:
+                    done, raw["_status"] = _gi_done(raw, complete, built, today)
+                    if only and (only == "complete") != done:
+                        continue
+                    raw["_done"] = "1" if done else "0"
+                    if built and done:   # month and year finished, only for finished features
+                        d = _gi_built_date(raw, built, today)
+                        if d is not None:
+                            raw["_built"] = f"{d:%B %Y}"
                 vals = []
                 for k in keep:
                     v = _clean_value(raw.get(k))
-                    vals.append(-1 if v is None else sid(values.get(k, {}).get(str(v), v)))
+                    if v is not None and k in src_values:
+                        v = src_values[k].get(_ci(v), v)
+                    if v is not None:
+                        v = values.get(k, {}).get(str(v), v)
+                    if v is not None and k in fmt:
+                        v = _format_value(v, fmt[k])
+                    vals.append(-1 if v is None or v == "" else sid(v))
+                gs = _slim_geometry(g, tol=src.get("simplify", L.get("simplify", 1e-5)),
+                                    min_area=src.get("min_area", L.get("min_area", 0)))
+                if gs is None:          # every part smaller than min_area
+                    continue
                 kinds.add("point" if g["type"] == "Point" else "shape")
-                gs = _slim_geometry(g)
                 row = [gs["coordinates"] if g["type"] == "Point" else gs, vals]
                 if cats:
                     rv = str(_clean_value(raw.get(cats["field"])))
-                    row.append(next((i for i, c in enumerate(cats["classes"]) if rv in c["values"]),
+                    row.append(next((i for i, c in enumerate(cats["classes"])
+                                     if rv in c.get("values", []) or rv in lists.get(c.get("list"), ())),
                                     len(cats["classes"])))
                 rows.append(row)
+            counts[f.name] = len(rows) - n_before
+            if mask is not None:
+                print(f"  {f.name}: left out {n_dropped:,} features inside the drop_inside shapes")
+            for k, ms in _lookup_misses.items():
+                print(f"  note: no {k} found for {', '.join(sorted(ms))} in {f.name}; those features "
+                      f"have no {k}" + (" and may be filtered out" if src.get("where") else ""))
+            _lookup_misses.clear()
+        if unlisted:
+            print(f"  note: types not in the '{where['note_unless_in']}' list, drawn as "
+                  f"'{L['name']}' or its pipeline (check data/layers.json): "
+                  + ", ".join(f"{k} ({n})" for k, n in sorted(unlisted.items())))
+        # Points stay as plain [lon, lat] even when a layer also has shapes; the map draws only the
+        # points on screen and every shape.
         points = kinds == {"point"}
-        if not points:   # mixed layer: store every geometry in full
-            rows = [[{"type": "Point", "coordinates": r[0]} if isinstance(r[0], list) else r[0], *r[1:]]
-                    for r in rows]
+        kind = "point" if points else "shape" if kinds == {"shape"} else "mixed"
         path = layer_dir / f"{L['id']}.json"
         path.write_text(json.dumps({"k": keep, "s": strings, "p": points, "f": rows},
                                    separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
         feats = rows
         metas.append({
             "id": L["id"], "group": L.get("group", "Other layers"), "name": L["name"],
-            "url": f"layers/{L['id']}.json", "title": L.get("title"),
+            "url": f"layers/{L['id']}.json", "title": L.get("title"), "titleText": L.get("title_text"),
+            "subtitleText": L.get("subtitle_text"),
             "titlePrefix": L.get("titlePrefix", ""),
+            "subtitle": L.get("subtitle"), "contacts": L.get("contacts"), "hover": bool(L.get("hover")),
             "fields": [[k, lab] for k, lab in L.get("fields", {}).items()],
             "style": L.get("style", {}), "minZoom": L.get("minZoom", 0), "on": bool(L.get("on")),
-            "kind": "point" if points else "shape",
+            "kind": kind, "complete": bool(complete) and not only, "pipeline": only == "pipeline",
+            "interactive": L.get("interactive", True) is not False,
+            "info": _info_html(L["info"]) if L.get("info") else None,
+            "infoLink": L.get("info_link"),
             "categories": ({"label": cats.get("label", ""),
                             "classes": [{"label": c["label"], "color": c["color"]} for c in cats["classes"]]
-                                       + [cats.get("other", {"label": "Other", "color": "#8a8f99"})]}
+                                       + ([] if cats.get("other") is False   # "other": false = no "Other" key
+                                          else [cats.get("other", {"label": "Other", "color": "#8a8f99"})])}
                            if cats else None),
         })
-        print(f"  layer '{L['name']}': {len(feats):,} features from {', '.join(x.name for x in files)} "
+        print(f"  layer '{L['name']}': {len(feats):,} features from "
+              f"{', '.join(f'{x.name} ({counts.get(x.name, 0):,})' for x in files)} "
               f"-> {path.stat().st_size / 1e6:.1f} MB")
     return metas
 
@@ -1303,24 +2083,26 @@ def build_map(season, sites, site_all, site_year, win, pdfs: dict, logo: str, ou
 
     # Order of the choices under Layers > CWQT water quality. The first one is shown when
     # the map opens; "earlier": True puts a season under the nested "Earlier seasons" list.
+    # "legend" is the part in brackets in the legend title, e.g. "Enterococcus Bacteria Levels (2026)".
     seasons = sorted((int(y) for y in site_year.year.unique()), reverse=True)
-    layers = [{"name": f"{seasons[0]} season", "label": f"{seasons[0]} season",
+    layers = [{"name": f"{seasons[0]} season", "label": f"{seasons[0]} season", "legend": str(seasons[0]),
                "rows": _stat_rows(site_year[site_year.year == seasons[0]], ids)}]
     if win is not None and len(win):
         s0, s1 = win.window_start.iloc[0], win.window_end.iloc[0]
         layers.append({"name": f"Latest 30 days ({s0:%b %-d}–{s1:%b %-d})",
-                       "label": f"30 days, {s0:%b %-d}–{s1:%b %-d, %Y}",
+                       "label": f"30 days, {s0:%b %-d}–{s1:%b %-d, %Y}", "legend": "Latest 30 Days",
                        "rows": _stat_rows(win, ids)})
-    layers.append({"name": f"All seasons ({y0}–{y1})", "label": f"all seasons {y0}–{y1}",
+    layers.append({"name": f"All seasons ({y0}–{y1})", "label": f"all seasons {y0}–{y1}", "legend": "All Seasons",
                    "rows": _stat_rows(site_all, ids)})
     for y in seasons[1:]:
-        layers.append({"name": f"{y} season", "label": f"{y} season", "earlier": True,
+        layers.append({"name": f"{y} season", "label": f"{y} season", "legend": str(y), "earlier": True,
                        "rows": _stat_rows(site_year[site_year.year == y], ids)})
 
     data = {
-        # site_id -> [popup title, place line, DEC class, lat, lon]
+        # site_id -> [popup title, place line, NYS DEC class, lat, lon, NJ DEP class]
         "sites": {int(r.site_id): [*popup_heading(r.site, r.waterbody, r.borough, r.neighborhood),
-                                   r.dec_class, round(float(r.lat), 5), round(float(r.lon), 5)]
+                                   r.dec_class, round(float(r.lat), 5), round(float(r.lon), 5),
+                                   r.nj_class]
                   for r in have.itertuples()},
         "extraLayers": extra_layers or [],
         # site_id -> [[season, geomean], ...] for the popup trend chart
@@ -1328,16 +2110,17 @@ def build_map(season, sites, site_all, site_year, win, pdfs: dict, logo: str, ou
                   for sid, g in site_year.sort_values("year").groupby("site_id")},
         "overall": {int(r.site_id): _num(r.geomean) for r in site_all.itertuples()},
         "pdfs": {sid: rel for sid, rel in pdfs.items() if sid in ids},
+        "raw": {sid: url for sid, url in load_site_links().items() if sid in ids},
         "layers": layers,
         "years": [y0, y1],
         "cfg": {"good": GOOD_MAX, "adv": ADVISORY_MAX, "limit": SINGLE_SAMPLE_LIMIT,
                 "minN": MIN_SAMPLES_FOR_GEOMEAN, "floor": MPN_FLOOR,
                 "crit": {k: list(v) for k, v in DEC_CRITERIA.items()},
+                "njCrit": {k: list(v) for k, v in NJ_CRITERIA.items()},
                 "colors": CATEGORY_COLORS, "labels": CATEGORY_LABELS,
                 "series": SERIES, "ink2": INK_2},
         "bounds": [[float(have.lat.min()), float(have.lon.min())],
                    [float(have.lat.max()), float(have.lon.max())]],
-        "updated": f"Data through {season.date.max():%b %-d, %Y}",
     }
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     page = _fill(_template("map.html"), {"LOGO_URL": html.escape(logo)})
@@ -1345,7 +2128,8 @@ def build_map(season, sites, site_all, site_year, win, pdfs: dict, logo: str, ou
     out.write_text(page.replace("{{DATA}}", payload, 1), encoding="utf-8")
 
 
-def build_charts_page(season, sites, win, pdfs: dict, logo: str, out: Path):
+def build_charts_page(season, sites, win, pdfs: dict, logo: str, out: Path,
+                      gi: pd.DataFrame | None = None, gi_downloaded=None):
     """Write the charts page (charts.html) from templates/charts.html."""
     have = sites[sites.site_id.isin(season.site_id)]
     y0, y1 = int(season.year.min()), int(season.year.max())
@@ -1379,9 +2163,107 @@ def build_charts_page(season, sites, win, pdfs: dict, logo: str, out: Path):
         "MIN_N": MIN_SAMPLES_FOR_GEOMEAN,
         "BUILT": pd.Timestamp.now(tz="America/New_York").strftime("%b %-d, %Y"),
         "SITE_LIST": "\n".join(parts),
+        "GI_BUILT": f"{int(gi.finished.sum()):,}" if gi is not None and len(gi) else "—",
+        "GI_PIPELINE": f"{int((~gi.finished).sum()):,}" if gi is not None and len(gi) else "—",
+        "GI_DOWNLOADED": f"{gi_downloaded:%B %-d, %Y}" if gi_downloaded is not None else "the latest download",
     }
     page = _fill(_template("charts.html"), values)
     _warn_unfilled(page, "charts.html")
+    out.write_text(page, encoding="utf-8")
+
+
+SOURCES_FILE = "data_sources.csv"   # in data/: the tables on the Data Disclosures & Sources page
+
+
+def _source_date(v: str) -> str:
+    """'2025-12-18' -> 'December 18, 2025'; '2019-07' -> 'July 2019'; '2026' stays as is."""
+    v = (v or "").strip()
+    for fmt, out in (("%Y-%m-%d", "%B %-d, %Y"), ("%m/%d/%Y", "%B %-d, %Y"), ("%Y-%m", "%B %Y")):
+        try:
+            return datetime.strptime(v, fmt).strftime(out)
+        except ValueError:
+            pass
+    return v
+
+
+def _and_list(items: list[str]) -> str:
+    """['a'] -> 'a'; ['a', 'b'] -> 'a and b'; ['a', 'b', 'c'] -> 'a, b and c'."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def nj_area_sentence() -> str:
+    """The Disclosures sentence naming the New Jersey areas the map's NJ layers cover, built from
+    the nj_counties and nj_passaic_municipalities lists in data/layers.json (the same lists that
+    filter those layers), so the page stays in step with the map."""
+    try:
+        lists = json.loads((DATA_DIR / "layers.json").read_text(encoding="utf-8")).get("lists", {})
+    except (OSError, ValueError):
+        return ""
+    counties = sorted(lists.get("nj_counties", []))
+    passaic = sorted(lists.get("nj_passaic_municipalities", []))
+    parts = []
+    if counties:
+        parts.append(f"{_and_list(counties)} {'counties' if len(counties) > 1 else 'County'}")
+    if passaic:
+        parts.append(f"part of Passaic County ({_and_list(passaic)})")
+    if not parts:
+        return ""
+    return ("Data for New Jersey is only shown in the following jurisdictions: "
+            + ", and ".join(parts) + ".")
+
+
+def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
+    """Write data-sources.html from templates/data-sources.html and data/data_sources.csv.
+    In the CSV, "[from script]" is filled in here: Last Updated = the latest CWQT sample date,
+    Retrieved = the day of this run (the sheet is downloaded fresh each time). "[sheet link]" is
+    the CWQT_SHEET_URL setting, so the master sheet's address can stay private (no link shown)."""
+    now = pd.Timestamp.now(tz="America/New_York")
+    auto = {"last_updated": f"{samples.date.max():%B %-d, %Y}", "retrieved": f"{now:%B %-d, %Y}"}
+    path = DATA_DIR / SOURCES_FILE
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig"))) if path.exists() else []
+    if not rows:
+        print(f"  note: {path} is missing or empty; the Data Sources list will be empty")
+    cols = [("layer", "Data Portal Layer"), ("source_name", "Original Source Name"),
+            ("publisher", "Source Publisher"), ("link", "Source Link"),
+            ("last_updated", "Last Updated"), ("retrieved", "Retrieved")]
+    e = html.escape
+    parts, section = [], None
+    for r in rows:
+        r = {k: (v or "").strip() for k, v in r.items() if k}
+        if r.get("section") != section:
+            if section is not None:
+                parts.append("</tbody></table>")
+            section = r.get("section")
+            anchor = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")   # e.g. data-sources.html#flooding
+            parts.append(f"<h4 id=\"{e(anchor)}\">{e(section)}</h4><table class=\"sources\"><thead><tr>"
+                         + "".join(f"<th>{e(lab)}</th>" for _, lab in cols) + "</tr></thead><tbody>")
+        if not any(r.get(k) for k in ("layer", "publisher", "link", "last_updated", "retrieved")):
+            parts.append(f'<tr class="note"><td colspan="{len(cols)}">{e(r.get("source_name", ""))}</td></tr>')
+            continue
+        cells = []
+        for k, lab in cols:
+            v = r.get(k, "")
+            if v == "[from script]":
+                v = auto.get(k, "")
+            if k == "link":
+                url = os.environ.get("CWQT_SHEET_URL", "").strip() if v == "[sheet link]" else v
+                cell = (f'<a href="{e(url)}" target="_blank" rel="noopener">Link</a>'
+                        if url.startswith("http") else "—")
+            else:
+                cell = e(_source_date(v) if k in ("last_updated", "retrieved") else v) or "—"
+            cls = ' class="layer"' if k == "layer" else ' class="date"' if k in ("last_updated", "retrieved") else ""
+            cells.append(f'<td{cls} data-label="{e(lab)}">{cell}</td>')
+        parts.append("<tr>" + "".join(cells) + "</tr>")
+    if section is not None:
+        parts.append("</tbody></table>")
+    page = _fill(_template("data-sources.html"), {
+        "LOGO_URL": html.escape(logo),
+        "SOURCES": "\n    ".join(parts),
+        "NJ_AREA": html.escape(nj_area_sentence()),
+        "DATA_THROUGH": f"Data through {samples.date.max():%b %-d, %Y}",
+        "BUILT": now.strftime("%b %-d, %Y"),
+    })
+    _warn_unfilled(page, "data-sources.html")
     out.write_text(page, encoding="utf-8")
 
 
@@ -1448,10 +2330,13 @@ def main(argv=None):
     ap.add_argument("--window-end", type=str, default=None,
                     help="last day of the 30-day window (YYYY-MM-DD); default = latest sample date")
     ap.add_argument("--average-splits", action="store_true",
-                    help="average lab/field split results recorded in Notes (per the FAQ). "
-                         "Off by default so numbers match the GeoMean tabs.")
+                    help="average lab/field splits and duplicates recorded in Notes with the main "
+                         "result, as the sheet's FAQ says (default: AVERAGE_SPLITS in CONFIGURATION, "
+                         "currently off, so only the main result is used)")
+    ap.add_argument("--ignore-splits", action="store_true",
+                    help="use only the main result, even if AVERAGE_SPLITS is True")
     ap.add_argument("--site-pngs", action="store_true",
-                    help="also save one PNG per site (in addition to the PDF)")
+                    help="also save each site's two charts as PNGs (in addition to the PDF)")
     ap.add_argument("--no-map", action="store_true", help="skip the web pages (map and charts page)")
     args = ap.parse_args(argv)
 
@@ -1467,10 +2352,15 @@ def main(argv=None):
     print(f"Reading {args.xlsx} …")
     qa: list[QAIssue] = []
     sites = load_sites(args.xlsx, qa)
-    samples = load_samples(args.xlsx, sites, qa, average_splits=args.average_splits)
+    average = (AVERAGE_SPLITS or args.average_splits) and not args.ignore_splits
+    samples = load_samples(args.xlsx, sites, qa, average_splits=average)
     print(f"  {len(samples):,} samples at {samples.site_id.nunique()} sites, "
           f"{samples.date.min():%b %Y} – {samples.date.max():%b %Y}")
-    checks = [] if args.average_splits else verify_against_workbook(args.xlsx, samples)
+    n_split = int((samples.split_mpn.notna()).sum())
+    print(f"  {n_split} samples have a lab/field split or duplicate in Notes"
+          + ("; averaged with the main result" if average
+             else "; not averaged (only the main result is used)"))
+    checks = verify_against_workbook(args.xlsx, samples)
     for c in checks:
         print("  " + c)
 
@@ -1484,19 +2374,25 @@ def main(argv=None):
     end = pd.Timestamp(args.window_end) if args.window_end else samples.date.max()
     win = rolling_window_stats(samples, end, 30)
 
-    meta = sites[["site_id", "site", "waterbody", "borough", "dec_class", "lat", "lon"]]
+    meta = sites[["site_id", "site", "waterbody", "borough", "dec_class", "nj_class", "lat", "lon"]]
     _r(meta.merge(site_all, on="site_id")).to_csv(tables / "site_summary_all_seasons.csv", index=False)
     _r(meta.merge(site_year, on="site_id")).to_csv(tables / "site_summary_by_season.csv", index=False)
     _r(meta.merge(win, on="site_id")).to_csv(tables / "latest_30_day_window.csv", index=False)
 
     steps = [
         ("1_program_trend.png", lambda p: chart_program_trend(season, site_year, p, tables)),
-        ("2_site_by_season_heatmap.png", lambda p: chart_site_heatmap(site_year, sites, p, tables)),
+        ("2_waterbody_comparison.png", lambda p: chart_waterbodies(season, p, tables)),
         ("3_rainfall_effect.png", lambda p: chart_rainfall(season, p, tables)),
-        ("4_waterbody_comparison.png", lambda p: chart_waterbodies(season, p, tables)),
-        ("5_latest_30_day_status.png", lambda p: chart_latest_window(win, sites, p)),
+        ("4_rain_recovery.png", lambda p: chart_rain_recovery(season, p, tables)),
+        ("5_green_infrastructure.png", lambda p: chart_green_infrastructure(gi, gi_downloaded, p, tables)),
+        ("6_latest_30_days_by_waterbody.png", lambda p: chart_latest_window(samples, win, p, tables)),
+        ("7_site_by_season_heatmap.png", lambda p: chart_site_heatmap(site_year, sites, p, tables)),
     ]
+    gi, gi_downloaded = load_gi()
     for name, fn in steps:
+        if name.startswith("5_green") and gi.empty:
+            print(f"  note: no green infrastructure files found in data/; skipped {name}")
+            continue
         fn(out / name)
         print(f"  wrote {out / name}")
 
@@ -1512,8 +2408,10 @@ def main(argv=None):
         extra = build_data_layers(out)
         build_map(season, sites, site_all, site_year, win, pdfs, logo, out / "index.html", extra)
         print(f"  wrote {out / 'index.html'} (map, {(out / 'index.html').stat().st_size / 1e3:,.0f} KB)")
-        build_charts_page(season, sites, win, pdfs, logo, out / "charts.html")
+        build_charts_page(season, sites, win, pdfs, logo, out / "charts.html", gi, gi_downloaded)
         print(f"  wrote {out / 'charts.html'}")
+        build_sources_page(samples, logo, out / "data-sources.html")
+        print(f"  wrote {out / 'data-sources.html'}")
 
     # Small machine-readable summary (used by the automatic update to detect new data)
     (out / "status.json").write_text(json.dumps({

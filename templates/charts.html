@@ -26,7 +26,7 @@
   .toc li { margin: 3px 0; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-top: 18px; }
   .card h3 { font: var(--title-weight) 18px/1.3 var(--font-heading); margin: 0 0 6px; }
-  .card p { margin: 0 0 10px; max-width: 75ch; }
+  .card p { margin: 0 0 10px; }
   .card figure { margin: 10px 0 0; }
   .card img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
   .card .tall { max-height: 720px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
@@ -38,6 +38,7 @@
   .sites ul { columns: 2; column-gap: 24px; margin: 0 0 10px; padding-left: 18px; }
   .sites li { break-inside: avoid; margin: 2px 0; }
   .footer { margin-top: 28px; font-size: 12px; color: var(--ink-2); }
+  .emblem { display: block; width: 96px; height: auto; margin: 28px auto 0; }
   @media (max-width: 640px) {
     .content { padding: 16px 12px 36px; }
     .intro h2 { font-size: 21px; }
@@ -61,6 +62,10 @@
     <a class="btn primary" href="index.html">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
       <span class="long">Back to the map</span><span class="short">Map</span>
+    </a>
+    <a class="btn" href="mailto:contact@swimmablenyc.org?subject=CWQT%20Data%20Portal" title="Email contact@swimmablenyc.org">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>
+      <span class="long">Provide Feedback</span><span class="short">Feedback</span>
     </a>
   </nav>
 </header>
@@ -86,30 +91,30 @@
     <p class="muted">Click any chart below to open it full size.</p>
     <ol class="toc">
       <li><a href="#trend">Water quality over time, all sites</a></li>
-      <li><a href="#heatmap">Every site, every season</a></li>
-      <li><a href="#rain">How rainfall affects bacteria levels</a></li>
       <li><a href="#waterbody">Recent water quality by waterbody</a></li>
-      <li><a href="#latest">The latest 30 days</a></li>
+      <li><a href="#rain">How rainfall affects bacteria levels</a></li>
+      <li><a href="#recovery">Recovery after rain</a></li>
+      <li><a href="#gi">Green infrastructure installations</a></li>
+      <li><a href="#latest">Water quality over the latest 30 days</a></li>
+      <li><a href="#heatmap">Every site, every season</a></li>
       <li><a href="#sites">Full time series for each site</a></li>
     </ol>
   </section>
 
   <section class="card" id="trend">
     <h3>1. Water quality over time, all sites</h3>
-    <p>The top panel shows the typical (median) site's geometric mean each season. The shaded band covers
-      the middle half of sites, and a gray line follows only the long-running sites, so the trend isn't
-      skewed by sites added over the years. The bottom panel shows the share of samples above the
-      single-sample limit of {{LIMIT}}, split into dry and wet weather.</p>
+    <p>The top panel shows the typical (median) site's geometric mean each season; the shaded band covers
+      the middle half of sites. The bottom panel shows the share of samples above the single-sample limit
+      of {{LIMIT}}, split into dry and wet weather.</p>
     <figure><a href="1_program_trend.png" target="_blank" rel="noopener"><img src="1_program_trend.png" loading="lazy" alt="Line charts of the median site geometric mean and the share of samples over the limit, by season"></a></figure>
   </section>
 
-  <section class="card" id="heatmap">
-    <h3>2. Every site, every season</h3>
-    <p>One row per site, grouped by waterbody, and one column per season. Each cell is colored by that
-      season's geometric mean (good, advisory or poor), and gray means the site wasn't sampled. Use it to
-      spot sites that are improving, getting worse or consistently poor. Scroll inside the image to see
-      all sites.</p>
-    <figure class="tall"><a href="2_site_by_season_heatmap.png" target="_blank" rel="noopener"><img src="2_site_by_season_heatmap.png" loading="lazy" alt="Grid of sites by season colored by water quality category"></a></figure>
+  <section class="card" id="waterbody">
+    <h3>2. Recent water quality by waterbody ({{RECENT_RANGE}})</h3>
+    <p>Each row is a waterbody, ordered from cleanest to most contaminated over the last
+      {{RECENT_SEASONS}} seasons. The large dot is the geometric mean of all samples in that waterbody,
+      and small dots are its individual sites. The right-hand side shows the number of sites and samples from each waterbody.</p>
+    <figure><a href="2_waterbody_comparison.png" target="_blank" rel="noopener"><img src="2_waterbody_comparison.png" loading="lazy" alt="Dot chart of geometric mean by waterbody"></a></figure>
   </section>
 
   <section class="card" id="rain">
@@ -121,33 +126,65 @@
     <figure><a href="3_rainfall_effect.png" target="_blank" rel="noopener"><img src="3_rainfall_effect.png" loading="lazy" alt="Geometric mean and share of samples over the limit for five rainfall ranges"></a></figure>
   </section>
 
-  <section class="card" id="waterbody">
-    <h3>4. Recent water quality by waterbody ({{RECENT_RANGE}})</h3>
-    <p>Each row is a waterbody, ordered from cleanest to most contaminated over the last
-      {{RECENT_SEASONS}} seasons. The large dot is the geometric mean of all samples in that waterbody,
-      and small dots are its individual sites. The right-hand side shows the number of sites and samples from each waterbody.</p>
-    <figure><a href="4_waterbody_comparison.png" target="_blank" rel="noopener"><img src="4_waterbody_comparison.png" loading="lazy" alt="Dot chart of geometric mean by waterbody"></a></figure>
+  <section class="card" id="recovery">
+    <h3>4. Recovery after rain</h3>
+    <p>Samples are grouped by how many days had passed since the last day with at least 0.25" of rain at
+      Central Park. Bacteria peak the day after rain and fall over the following days. The big rivers and
+      the harbor are mostly back to normal after about two days, while creeks, canals and enclosed basins
+      take four to five. The numbers along the bottom show the share of samples above {{LIMIT}}. Rain on
+      the sampling day itself may have fallen after the sample was taken.</p>
+    <figure><a href="4_rain_recovery.png" target="_blank" rel="noopener"><img src="4_rain_recovery.png" loading="lazy" alt="Geometric mean by days since rain, for rivers and harbor, creeks and basins, and bays"></a></figure>
+  </section>
+
+  <section class="card" id="gi">
+    <h3>5. Green infrastructure installations</h3>
+    <p>Green infrastructure (GI) captures stormwater where it falls, in bioswales, rain gardens, green roofs,
+      porous pavement and underground storage, so less runoff reaches the sewers. Where sewers are combined,
+      that means fewer overflows of sewage-contaminated water into the waterways CWQT samples. Vegetated GI
+      also brings co-benefits such as shade, cooler streets, cleaner air and habitat for birds and
+      pollinators.</p>
+    <p>The left chart shows the running total of GI installations finished in NYC, by the year they were
+      built, split into vegetated GI (bioswales, rain gardens, green roofs…) and green-grey GI (porous
+      pavement, concrete-top infiltration basins, underground storage…). The hatched bar counts the
+      {{GI_PIPELINE}} pipeline projects still in design or under construction. The pie shows the most common
+      types among the {{GI_BUILT}} finished installations. The data are NYC DEP's green infrastructure
+      datasets from NYC Open Data, downloaded {{GI_DOWNLOADED}} (the 2026 total is as of that date), and
+      are the same as the map's Green Infrastructure layers.</p>
+    <figure><a href="5_green_infrastructure.png" target="_blank" rel="noopener"><img src="5_green_infrastructure.png" loading="lazy" alt="Stacked bars of green infrastructure built in NYC by year, vegetated and green-grey, with a hatched pipeline bar, and a pie chart of the most common types"></a></figure>
   </section>
 
   <section class="card" id="latest">
-    <h3>5. The latest 30 days ({{WINDOW}})</h3>
-    <p>Each site's geometric mean over the most recent 30 days of sampling, ranked from cleanest to most
-      contaminated. Hollow dots mark sites with fewer than {{MIN_N}} samples in the window.</p>
-    <figure class="tall"><a href="5_latest_30_day_status.png" target="_blank" rel="noopener"><img src="5_latest_30_day_status.png" loading="lazy" alt="Ranked dot chart of 30-day geometric mean by site"></a></figure>
+    <h3>6. Water quality over the latest 30 days ({{WINDOW}})</h3>
+    <p>Each row is a waterbody, ordered from cleanest to most contaminated over the most recent 30 days of
+      sampling. The large dot is the geometric mean of all samples in that waterbody, and small dots are its
+      individual sites. Hollow dots mark waterbodies with fewer than {{MIN_N}} samples in the window. The
+      right-hand side shows the share of samples above {{LIMIT}} and the number of sites and samples.</p>
+    <figure><a href="6_latest_30_days_by_waterbody.png" target="_blank" rel="noopener"><img src="6_latest_30_days_by_waterbody.png" loading="lazy" alt="Dot chart of 30-day geometric mean by waterbody"></a></figure>
+  </section>
+
+  <section class="card" id="heatmap">
+    <h3>7. Every site, every season</h3>
+    <p>One row per site, grouped by waterbody, and one column per season. Each cell is colored by that
+      season's geometric mean (good, advisory or poor), and gray means the site wasn't sampled. Use it to
+      spot sites that are improving, getting worse or consistently poor. Scroll inside the image to see
+      all sites.</p>
+    <figure class="tall"><a href="7_site_by_season_heatmap.png" target="_blank" rel="noopener"><img src="7_site_by_season_heatmap.png" loading="lazy" alt="Grid of sites by season colored by water quality category"></a></figure>
   </section>
 
   <section class="card sites" id="sites">
-    <h3>6. Full time series for each site</h3>
-    <p>Every regular-season sample at a site, season by season, with dry- and wet-weather samples
-      marked and each season's geometric mean. Choose a site below, or download
+    <h3>8. Full time series for each site</h3>
+    <p>Each site's PDF has two pages. Page 1 shows the site's geometric mean season by season, colored
+      good, advisory or poor. Page 2 shows every regular-season sample, with dry- and wet-weather samples
+      marked. Choose a site below, or download
       <a href="site_timeseries.pdf" target="_blank" rel="noopener">all sites in one PDF</a>.</p>
     {{SITE_LIST}}
   </section>
 
-  <p class="footer">Updated automatically every morning from the CWQT master data sheet · {{DATA_THROUGH}} ·
-    Updated {{BUILT}}.</p>
-  <p class="footer">Feedback is welcome! Please contact us with any questions or suggestions at 
-    <a href="mailto:contact@swimmablenyc.org?subject=CWQT%20Data%20Portal">contact@swimmablenyc.org</a>.</p>
+  <p class="footer">This website was made using open-source programming languages and publicly available
+    data. Check out the
+    <a href="https://github.com/SWIMCoalition/CWQT-Data" target="_blank" rel="noopener">CWQT-Data repository on GitHub</a>
+    for the source code.</p>
+  <img class="emblem" src="assets/swim-emblem-192.png" alt="SWIM Coalition emblem" width="96" height="96" loading="lazy" onerror="this.remove()">
 </main>
 </body>
 </html>

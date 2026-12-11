@@ -2,9 +2,10 @@ name: Update CWQT map
 
 on:
   schedule:
-    # Every day at 11:17 UTC (7:17 am in New York during the season).
+    # Every day just after midnight (12:07 AM) New York time (GitHub adjusts for daylight saving time).
     # Daily runs mean new results show up the morning after they're entered.
-    - cron: "17 11 * * *"
+    - cron: "7 0 * * *"
+      timezone: "America/New_York"
   workflow_dispatch: {}   # adds a "Run workflow" button for manual updates
 
 permissions:
@@ -21,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04   # pinned so the Ubuntu 26 switch can't break it mid-season
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
@@ -37,6 +38,9 @@ jobs:
         env:
           CWQT_SHEET_ID: ${{ secrets.CWQT_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          # Optional: the master sheet's link to show on the Data Disclosures & Sources page.
+          # Leave the repository variable unset to keep the sheet's address private.
+          CWQT_SHEET_URL: ${{ vars.CWQT_SHEET_URL }}
         run: python cwqt_visualize.py --out build
 
       - name: Choose what gets published
@@ -44,7 +48,7 @@ jobs:
         # data-quality report stay private.
         run: |
           mkdir -p site
-          cp build/index.html build/charts.html build/cwqt.css site/
+          cp build/index.html build/charts.html build/data-sources.html build/cwqt.css site/
           cp build/index.html site/cwqt_map.html   # old address keeps working
           cp build/*.png build/site_timeseries.pdf site/
           cp -r build/sites site/
@@ -58,7 +62,18 @@ jobs:
         with:
           path: site
 
+      # GitHub sometimes can't find the just-uploaded site for a few seconds ("No artifacts named
+      # github-pages were found"). If the first deploy fails, wait and try once more.
       - id: deploy
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait before retrying the deploy
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 90
+
+      - id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
       - name: Record new data / keep the schedule active
@@ -77,3 +92,4 @@ jobs:
             git commit --allow-empty -m "Keep scheduled update active"
           fi
           git push
+

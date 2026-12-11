@@ -16,6 +16,10 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="cwqt.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- When the map is embedded in another page (e.g. the Wix site): one finger / plain mouse wheel
+     scrolls the page instead of getting "stuck" moving the map -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.css">
+<script src="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.js"></script>
 <style>
   body.map-page { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
   #map { flex: 1; min-height: 0; background: #e4e7e8; font-family: var(--font-body); }
@@ -47,6 +51,29 @@
   .opts.disabled { opacity: .45; pointer-events: none; }
   .hint { margin: -2px 0 4px 24px; font-size: 12px; color: var(--ink-2); }
   .hint[hidden] { display: none; }
+  /* "i" button next to a layer's checkbox (layers with "info" in data/layers.json) */
+  .opt-row { display: flex; align-items: center; gap: 6px; }
+  .opt-row .opt { flex: 1; min-width: 0; }
+  .info-btn { flex-shrink: 0; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--brand); border-radius: 50%;
+              background: var(--surface); color: var(--brand); font: 700 12px/1 Georgia, "Times New Roman", serif; cursor: pointer; }
+  .info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--brand); color: #fff; }
+  .info-btn:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  /* The box the "i" button opens */
+  .info-pop { position: fixed; z-index: 2000; top: calc(var(--banner-h) + 12px); left: 50%; transform: translateX(-50%);
+              width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - var(--banner-h) - 32px); overflow-y: auto;
+              background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+              box-shadow: 0 8px 28px rgba(0, 0, 0, .25); padding: 14px 16px 12px; font: 13px/1.45 var(--font-body); color: var(--ink); }
+  .info-pop[hidden] { display: none; }
+  .info-pop h2 { font: 700 15px/1.3 var(--font-heading, var(--font-body)); margin: 0 28px 8px 0; }
+  .info-pop p { margin: 0 0 8px; }
+  .info-pop ul { margin: 0 0 8px; padding-left: 18px; }
+  .info-pop li { margin-bottom: 4px; }
+  .info-pop .info-link { display: inline-block; margin-top: 2px; font-weight: 600; }
+  .info-close { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border: 0; background: none;
+                font-size: 22px; line-height: 1; color: var(--ink-2); cursor: pointer; }
+  .info-close:hover { color: var(--ink); }
+  /* Flood layers: drawn on their own see-through layer (style.opacity), never clickable */
+  .leaflet-pane.see-through-pane { pointer-events: none; }
 
   /* Map panels (legend) */
   .panel { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -55,8 +82,11 @@
   .legend > summary { display: flex; align-items: center; gap: 6px; font-weight: 700; }
   .legend .muted { color: var(--ink-2); }
   .legend .row { margin: 3px 0; }
+  .sw { display: inline-block; margin-right: 7px; vertical-align: -2px; flex-shrink: 0; }
   .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
   .leaflet-control-scale-line { font-family: var(--font-body); }
+  .full-link { display: block; padding: 6px 10px; font: 600 12px var(--font-body); color: var(--brand); text-decoration: none; }
+  .full-link:hover { color: var(--link); }
   .leaflet-bar a { color: var(--ink); }
 
   /* Popups */
@@ -67,8 +97,11 @@
   .pop table { border-collapse: collapse; width: 100%; }
   .pop td { padding: 1px 0; vertical-align: top; }
   .pop td:first-child { padding-right: 10px; }
-  .pop svg { width: 100%; height: auto; display: block; }
-  .ts-link { display: inline-block; margin-top: 8px; font-weight: 600; text-decoration: none; }
+  .pop svg:not(.sw) { width: 100%; height: auto; display: block; }
+  .pop-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 8px; }
+  .ts-link { display: inline-block; font-weight: 600; text-decoration: none; }
+  .lab-icon { background: none; border: 0; }
+  .lab-icon svg { display: block; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
   .ts-link:hover { text-decoration: underline; }
 
   .leaflet-control-attribution { font-size: 10px; }
@@ -76,6 +109,8 @@
     .legend { max-width: 210px; padding: 8px 10px; }
     .leaflet-control-attribution { font-size: 9px; line-height: 1.3; max-width: calc(100vw - 110px); }
     .leaflet-popup-content { margin: 10px 12px; }
+    .info-btn { width: 26px; height: 26px; font-size: 14px; }
+    .info-pop { font-size: 12.5px; }
   }
 </style>
 </head>
@@ -90,7 +125,7 @@
     <h1>Community Water Quality Testing Data Portal</h1>
 </div>
   <nav class="actions">
-    <a class="btn" href="charts.html" title="See all charts and graphics">
+    <a class="btn" id="charts-btn" href="charts.html" title="See all charts and graphics">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 14h12M4 11V7M8 11V3M12 11V6"/></svg>
       <span class="long">Charts &amp; Graphics</span><span class="short">Charts</span>
     </a>
@@ -105,6 +140,11 @@
 </header>
 
 <div id="map" role="region" aria-label="Map of CWQT sampling sites"></div>
+<div class="info-pop" id="info-pop" role="dialog" aria-labelledby="info-title" hidden>
+  <button class="info-close" id="info-close" type="button" aria-label="Close">&times;</button>
+  <h2 id="info-title"></h2>
+  <div id="info-body"></div>
+</div>
 
 <script id="cwqt-data" type="application/json">{{DATA}}</script>
 <script>
@@ -117,15 +157,17 @@
 
   // ===================================================================
   // BASEMAPS: the options under Layers > Basemap. The first is the default.
+  // streams: whether choosing it turns the streams & rivers overlay on (true) or off (false).
+  // The checkbox still works either way, so visitors can turn it back on over Streets or Satellite.
   // ===================================================================
   const BASEMAPS = [
-    { name: "Light gray",
+    { name: "Light gray", streams: true,
       url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
       attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap contributors", maxNativeZoom: 16 },
-    { name: "Streets",
+    { name: "Streets", streams: false,
       url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
       attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors", maxNativeZoom: 19 },
-    { name: "Satellite",
+    { name: "Satellite", streams: false,
       url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics", maxNativeZoom: 19 },
   ];
@@ -163,45 +205,99 @@
   const small = () => window.innerWidth <= 640;
   const chev = '<svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+  // ---------- marker shapes ----------
+  // Drawn on the shared canvas like L.circleMarker (same options, popups and clicks); only the
+  // outline differs. Droplet = CWQT sampling sites; square = points in layers with style.shape "square".
+  const DropMarker = L.CircleMarker.extend({
+    _updateBounds() {                       // the tip reaches 2 radii above the point
+      const r = this._radius, w = this._clickTolerance();
+      this._pxBounds = L.bounds(this._point.subtract([r + w, 2 * r + w]), this._point.add([r + w, r + w]));
+    },
+    _updatePath() {
+      const R = this._renderer;
+      if (!R._drawing || this._empty()) return;
+      const p = this._point, r = Math.max(this._radius, 1), ctx = R._ctx, a = Math.PI / 6;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 2 * r);                                   // tip
+      ctx.lineTo(p.x + r * Math.cos(a), p.y - r * Math.sin(a));       // where the side meets the round bottom
+      ctx.arc(p.x, p.y, r, -a, Math.PI + a, false);
+      ctx.closePath();
+      R._fillStroke(ctx, this);
+    },
+  });
+  const SquareMarker = L.CircleMarker.extend({
+    _updatePath() {
+      const R = this._renderer;
+      if (!R._drawing || this._empty()) return;
+      const p = this._point, r = Math.max(this._radius, 1), ctx = R._ctx;
+      ctx.beginPath();
+      ctx.rect(p.x - r, p.y - r, 2 * r, 2 * r);
+      R._fillStroke(ctx, this);
+    },
+  });
+  // Small SVG versions for the legend and popups
+  const dropSvg = (fill, { stroke = "#fff", dash = false, op = 1, w = 11 } = {}) =>
+    `<svg class="sw" width="${w}" height="${(w * 18.5 / 13).toFixed(1)}" viewBox="-6.5 -12 13 18.5" aria-hidden="true"><path d="M0 -11 L4.763 -2.75 A5.5 5.5 0 1 1 -4.763 -2.75 Z" fill="${fill}" fill-opacity="${op}" stroke="${stroke}" stroke-width="1.5"${dash ? ' stroke-dasharray="2.2 1.6"' : ""}/></svg>`;
+  const squareSvg = (fill, border, { dash = false, op = 1 } = {}) =>
+    `<svg class="sw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="${fill}" fill-opacity="${op}" stroke="${border}" stroke-width="1.5"${dash ? ' stroke-dasharray="2 1.5"' : ""}/></svg>`;
+  // Pipeline (not yet built) key: hatched square with a dashed outline
+  // See-through hatch key (style.hatch): lines slanting the other way, with a solid outline
+  const clearHatchSvg = (line, border) =>
+    `<svg class="sw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 5L7 11M1 1L11 11M5 1L11 7" stroke="${line}" stroke-width="1"/><rect x="1" y="1" width="10" height="10" fill="none" stroke="${border}" stroke-width="1.3"/></svg>`;
+  const hatchSvg = (line, border) =>
+    `<svg class="sw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="#fff"/><path d="M1 7L7 1M1 11L11 1M5 11L11 5" stroke="${line}" stroke-width="1.2"/><rect x="1" y="1" width="10" height="10" fill="none" stroke="${border}" stroke-width="1.5" stroke-dasharray="2.5 1.5"/></svg>`;
+
   // ---------- popup ----------
   function sparkline(pts) {
-    const w = 250, h = 74, pl = 4, pr = 4, pt = 6, pb = 14, [y0, y1] = D.years;
+    // Seasonal geomean by year: points colored good / advisory / poor, a tick for every
+    // season and a label every other year.
+    const w = 270, h = 96, pl = 14, pr = 14, pt = 6, pb = 26, [y0, y1] = D.years;   // side room for the year labels
     const lo = Math.log10(C.floor), hi = Math.log10(5000);
     const X = y => pl + (w - pl - pr) * ((y - y0) / Math.max(1, y1 - y0));
     const Y = v => { v = Math.min(Math.max(v, C.floor), 5000);
                      return pt + (h - pt - pb) * (1 - (Math.log10(v) - lo) / (hi - lo)); };
+    const base = h - pb;
     let s = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Seasonal geometric mean, ${y0} to ${y1}">`;
     [[C.floor, C.good, "good"], [C.good, C.adv, "advisory"], [C.adv, 5000, "poor"]].forEach(([a, b, k]) => {
-      s += `<rect x="${pl}" y="${Y(b).toFixed(1)}" width="${w - pl - pr}" height="${(Y(a) - Y(b)).toFixed(1)}" fill="${C.colors[k]}" fill-opacity="0.10"/>`;
+      s += `<rect x="${pl}" y="${Y(b).toFixed(1)}" width="${w - pl - pr}" height="${(Y(a) - Y(b)).toFixed(1)}" fill="${C.colors[k]}" fill-opacity="0.09"/>`;
     });
+    s += `<line x1="${pl}" y1="${base}" x2="${w - pr}" y2="${base}" stroke="#c9ced8" stroke-width="1"/>`;
+    const sampled = new Set(pts.map(p => p[0]));
+    for (let y = y0; y <= y1; y++) {
+      const x = X(y).toFixed(1), lab = (y1 - y) % 2 === 0;   // counted back from the latest season, so it's always labeled
+      s += `<line x1="${x}" y1="${base}" x2="${x}" y2="${base + (lab ? 4 : 2.5)}" stroke="#9aa3b5" stroke-width="1"/>`;
+      if (lab) s += `<text x="${x}" y="${base + 14}" font-size="9" fill="${sampled.has(y) ? C.ink2 : "#a7aebd"}" text-anchor="middle">${y}</text>`;
+    }
     for (let i = 1; i < pts.length; i++) {
       if (pts[i][0] - pts[i-1][0] === 1) {
-        s += `<line x1="${X(pts[i-1][0]).toFixed(1)}" y1="${Y(pts[i-1][1]).toFixed(1)}" x2="${X(pts[i][0]).toFixed(1)}" y2="${Y(pts[i][1]).toFixed(1)}" stroke="${C.series}" stroke-width="2" stroke-linecap="round"/>`;
+        s += `<line x1="${X(pts[i-1][0]).toFixed(1)}" y1="${Y(pts[i-1][1]).toFixed(1)}" x2="${X(pts[i][0]).toFixed(1)}" y2="${Y(pts[i][1]).toFixed(1)}" stroke="#9aa3b5" stroke-width="1.5" stroke-linecap="round"/>`;
       }
     }
     pts.forEach(([y, v]) => {
-      s += `<circle cx="${X(y).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.5" fill="${C.series}" stroke="#fff" stroke-width="1.5"><title>${y}: ${fmt(v)}</title></circle>`;
+      const k = category(v);
+      s += `<circle cx="${X(y).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="4" fill="${C.colors[k]}" stroke="#fff" stroke-width="1.5"><title>${y}: ${fmt(v)} (${esc(C.labels[k].split(":")[0])})</title></circle>`;
     });
-    s += `<text x="${pl}" y="${h - 2}" font-size="10" fill="${C.ink2}">${y0}</text>`;
-    s += `<text x="${w - pr}" y="${h - 2}" font-size="10" fill="${C.ink2}" text-anchor="end">${y1}</text></svg>`;
-    return s;
+    return s + "</svg>";
   }
 
   function popup(r, layerLabel) {
     const [id, gm, n, pct, gmd, nd, gmw, nw, first, last, lastMpn] = r;
-    const [title, place, cls] = D.sites[id];
+    const [title, place, decCls, , , njCls] = D.sites[id];
     const cat = category(gm);
-    const crit = C.crit[cls];
+    // A site with an NJ DEP class shows only that; otherwise its NYS DEC class.
+    const [agency, cls, crit] = njCls ? ["NJ DEP", njCls, (C.njCrit || {})[njCls]]
+                                      : ["NYS DEC", decCls, C.crit[decCls]];
     let critRow = "";
-    if (crit) critRow = `<tr><td>NYS DEC class ${esc(cls)} criteria</td><td>geomean ≤ ${crit[0]}, ≤10% of samples over ${crit[1]}</td></tr>`;
-    else if (cls) critRow = `<tr><td>NYS DEC class</td><td>${esc(cls)}</td></tr>`;
+    if (crit) critRow = `<tr><td>${agency} class ${esc(cls)} criteria</td><td>geomean ≤ ${crit[0]}, ≤10% of samples over ${crit[1]}</td></tr>`;
+    else if (cls) critRow = `<tr><td>${agency} class</td><td>${esc(cls)}</td></tr>`;
     const wetdry = (nd || nw) ? `<tr><td>Geomean, dry / wet weather</td><td>${fmt(gmd)} (n=${nd}) / ${fmt(gmw)} (n=${nw})</td></tr>` : "";
     const few = n < C.minN ? `<div class="muted" style="margin-top:4px">Only ${n} sample${n !== 1 ? "s" : ""}; a geomean needs ≥${C.minN} to compare with standards.</div>` : "";
     const pdf = D.pdfs[id] ? `<a class="ts-link" href="${esc(D.pdfs[id])}" target="_blank" rel="noopener">See full time series →</a>` : "";
+    const raw = D.raw && D.raw[id] ? `<a class="ts-link" href="${esc(D.raw[id])}" target="_blank" rel="noopener">See raw data →</a>` : "";
     return `<div class="pop">
       <div class="name">${esc(title)}</div>
       <div class="muted" style="margin-bottom:6px">${esc(place)} · Site ID ${id}</div>
-      <div style="margin-bottom:6px"><span class="dot" style="width:10px;height:10px;margin-right:6px;background:${C.colors[cat]}"></span><b>${esc(C.labels[cat].split(":")[0])}</b> <span class="muted">(${esc(layerLabel)})</span></div>
+      <div style="margin-bottom:6px">${dropSvg(C.colors[cat], { w: 10 })}<b>${esc(C.labels[cat].split(":")[0])}</b> <span class="muted">(${esc(layerLabel)})</span></div>
       <table>
         <tr style="font-weight:700"><td>Geometric mean</td><td>${fmt(gm)} MPN/100 ml</td></tr>
         <tr><td>Most recent result</td><td>${fmt(lastMpn)} on ${dLong(last)}</td></tr>
@@ -212,19 +308,53 @@
       </table>${few}
       <div class="muted" style="margin-top:8px">Seasonal geomean, all years (overall ${fmt(D.overall[id])}):</div>
       ${sparkline(D.trend[id] || [])}
-      ${pdf}
+      <div class="pop-links">${pdf}${raw}</div>
     </div>`;
   }
 
   // ---------- map ----------
-  const map = L.map("map", { zoomControl: false, maxZoom: 18, tapTolerance: 20 });
+  const embedded = window.self !== window.top;          // shown inside another page (Wix)
+  const map = L.map("map", { zoomControl: false, maxZoom: 18, tapTolerance: 20,
+                             gestureHandling: embedded && !!L.Map.GestureHandling });
   window.cwqtMap = map;                  // handy for debugging in the browser console
   map.fitBounds(D.bounds, { padding: [10, 10] });
+  // Embedded pages are often created before their box has its final size (a box with no
+  // height makes the map zoom all the way in). Re-fit to all sites whenever the box changes
+  // size, until the visitor moves the map themselves.
+  let userMoved = false;
+  ["mousedown", "touchstart", "wheel", "keydown"].forEach(ev =>
+    document.getElementById("map").addEventListener(ev, () => { userMoved = true; }, { passive: true }));
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      const s = document.getElementById("map").getBoundingClientRect();
+      if (s.width < 50 || s.height < 50) return;
+      map.invalidateSize();
+      if (!userMoved) map.fitBounds(D.bounds, { padding: [10, 10] });
+    }).observe(document.getElementById("map"));
+  }
   // Bottom-left: scale bar, with the zoom buttons stacked above it
   // (controls added later sit higher in a bottom corner).
   L.control.scale({ position: "bottomleft", metric: false }).addTo(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   L.control.zoom({ position: "bottomleft" }).addTo(map);
+  if (embedded) {   // inside the Wix box, open the charts page in its own tab instead of the small box
+    const cb = document.getElementById("charts-btn");
+    cb.target = "_blank"; cb.rel = "noopener";
+    document.addEventListener("click", e => {      // same for the legend's data sources link
+      const a = e.target.closest && e.target.closest("#sources-link, .info-link");
+      if (a) { a.target = "_blank"; a.rel = "noopener"; }
+    }, true);
+  }
+  if (embedded) {   // a way out of the embed box to the full-size portal
+    const Full = L.Control.extend({ options: { position: "topleft" }, onAdd() {
+      const a = L.DomUtil.create("a", "panel full-link");
+      a.href = window.location.href.split("#")[0]; a.target = "_blank"; a.rel = "noopener";
+      a.innerHTML = 'Open full screen <span aria-hidden="true">↗</span>';
+      L.DomEvent.disableClickPropagation(a);
+      return a;
+    } });
+    map.addControl(new Full());
+  }
 
   // One shared canvas draws every site marker: far lighter than one SVG
   // element per marker. "tolerance" widens the tap target on touch screens.
@@ -253,8 +383,8 @@
     layer.rows.forEach(r => {
       const [id, gm, n] = r, s = D.sites[id];
       const cat = category(gm), few = n < C.minN;
-      const m = L.circleMarker([s[3], s[4]], {
-        renderer, radius: few ? 6 : 7, color: few ? C.ink2 : "#ffffff", weight: few ? 1.5 : 2,
+      const m = new DropMarker([s[3], s[4]], {
+        renderer, radius: few ? 5.2 : 6, color: few ? C.ink2 : "#ffffff", weight: few ? 1.5 : 2,
         dashArray: few ? "3,3" : null, fillColor: C.colors[cat], fillOpacity: few ? 0.55 : 0.95
       });
       if (canHover) m.bindTooltip(esc(s[0]));
@@ -270,21 +400,98 @@
     if (cwqtLayer) { map.removeLayer(cwqtLayer); cwqtLayer = null; }
     if (cwqtOn) cwqtLayer = buildCwqt(cwqtIndex).addTo(map);
     restack();
+    updateLegend();
   }
 
   // ---------- extra layers ----------
   const extraState = EXTRA.map(() => ({ checked: false, layer: null, loading: false }));
+  function extraClass(meta, f) {
+    return meta.categories ? meta.categories.classes[Math.min(f.properties._c, meta.categories.classes.length - 1)] : null;
+  }
   function extraColor(meta, f) {
-    if (meta.categories) return meta.categories.classes[Math.min(f.properties._c, meta.categories.classes.length - 1)].color;
-    return meta.style.color || "#555";
+    const c = extraClass(meta, f);
+    return c ? c.color : meta.style.color || "#555";
+  }
+  // Outline color: style.border, or per category from style.borders ({category label: color})
+  function extraBorder(meta, f) {
+    const st = meta.style || {}, c = extraClass(meta, f);
+    return (c && st.borders && st.borders[c.label]) || st.border || null;
+  }
+  // Pipeline layers (style.pipeline): points are hollow and shapes hatched, both in the category color
+  const hatches = {};
+  // clear: true leaves the gaps between the lines see-through (style.hatch layers) and slants the
+  // lines the other way, so they read differently from pipeline projects when both are on.
+  function hatchFill(color, clear = false) {
+    const key = color + (clear ? " clear" : "");
+    if (!hatches[key]) {
+      const k = window.devicePixelRatio > 1 ? 2 : 1, t = document.createElement("canvas"), s = (clear ? 10 : 8) * k, x = t.getContext("2d");
+      t.width = t.height = s;
+      if (!clear) { x.fillStyle = "rgba(255,255,255,0.6)"; x.fillRect(0, 0, s, s); }
+      x.strokeStyle = color; x.lineWidth = clear ? k : s / 6; x.globalAlpha = clear ? 0.75 : 1; x.beginPath();
+      x.moveTo(0, s); x.lineTo(s, 0); x.moveTo(-s / 4, s / 4); x.lineTo(s / 4, -s / 4); x.moveTo(s * 3 / 4, s * 5 / 4); x.lineTo(s * 5 / 4, s * 3 / 4); x.stroke();
+      const pat = renderer._ctx.createPattern(t, "repeat");
+      let m = new DOMMatrix();
+      if (clear) m = m.scale(-1, 1);                       // mirror: lines run the other way
+      if (k > 1) m = m.scale(1 / k);                       // the map canvas is already scaled
+      if (pat.setTransform) pat.setTransform(m);
+      hatches[key] = pat;
+    }
+    return hatches[key];
+  }
+  // Features not yet finished (layers with "complete" in layers.json, e.g. green infrastructure
+  // in design or under construction) are drawn see-through with a dotted outline.
+  const INCOMPLETE = { fillOpacity: 0.3, opacity: 0.95, weight: 1.2 };
+  function shapeStyle(meta, f) {
+    const st = meta.style || {}, c = extraColor(meta, f), done = !meta.complete || f.properties._done !== "0";
+    // style.opacity layers (flooding): solid here; the whole layer is see-through (seeThrough below),
+    // so shapes that overlap, e.g. a layer's NYC and New Jersey files, don't look darker.
+    if (st.opacity !== undefined) return { stroke: !!st.weight, weight: st.weight || 0, color: st.border || c,
+                                           opacity: 1, fillColor: c, fillOpacity: 1 };
+    if (st.pipeline) return { color: extraBorder(meta, f) || c, weight: st.weight || 1.6, opacity: 1,
+                              fillColor: hatchFill(c), fillOpacity: 1, dashArray: "4,3" };
+    if (st.hatch) return { color: st.border || c, weight: st.weight || 1, opacity: 1,
+                           fillColor: hatchFill(st.hatch, true), fillOpacity: 1 };
+    return { color: st.border || c, weight: done ? (st.weight || 1) : INCOMPLETE.weight, opacity: done ? 0.9 : INCOMPLETE.opacity,
+             fillColor: c, fillOpacity: done ? (st.fill === undefined ? 0.15 : st.fill) : INCOMPLETE.fillOpacity,
+             dashArray: done ? null : "3,3" };
+  }
+  function featureTitle(meta, p) {
+    if (meta.titleText) return meta.titleText;
+    return meta.title && p[meta.title] !== undefined ? meta.titlePrefix + p[meta.title] : meta.name;
+  }
+  // "Lab Manager: Anna Weiss; Lab Tech: Reese LeVea" -> one table row per person
+  function contactRows(text) {
+    return String(text || "").split(";").map(x => x.trim()).filter(Boolean).map(part => {
+      const i = part.indexOf(":");
+      return i > 0 ? [part.slice(0, i).trim(), part.slice(i + 1).trim()] : ["Contact", part];
+    });
   }
   function featurePopup(meta, f) {
     const p = f.properties;
-    const head = meta.title && p[meta.title] !== undefined ? esc(meta.titlePrefix + p[meta.title]) : esc(meta.name);
-    const rows = meta.fields.filter(([k]) => p[k] !== undefined && p[k] !== "")
+    const cls = extraClass(meta, f);
+    const sub = meta.style && meta.style.pipeline   // e.g. "Pipeline Project · Green-Grey Infrastructure · Porous Pavement"
+                ? ["Pipeline Project", cls && cls.label, p._source].filter(Boolean).join(" · ")
+              : p._source ? `${meta.name} · ${p._source}`          // e.g. "Vegetated Green Infrastructure · Regulated Project"
+              : meta.subtitleText !== undefined && meta.subtitleText !== null ? meta.subtitleText
+              : meta.subtitle && p[meta.subtitle] ? `${meta.group} · ${p[meta.subtitle]}` : meta.name;
+    let rows = meta.fields.filter(([k]) => p[k] !== undefined && p[k] !== "")
       .map(([k, lab]) => `<tr><td>${esc(lab)}</td><td>${esc(p[k])}</td></tr>`).join("");
-    return `<div class="pop"><div class="name">${head}</div>
-      <div class="muted" style="margin-bottom:6px">${esc(meta.name)}</div><table>${rows}</table></div>`;
+    if (meta.contacts) {
+      const c = contactRows(p[meta.contacts]);
+      rows += c.length ? c.map(([role, who]) => `<tr><td>${esc(role)}</td><td>${esc(who)}</td></tr>`).join("")
+                       : `<tr><td colspan="2" class="muted">No lab contacts listed</td></tr>`;
+    }
+    return `<div class="pop"><div class="name">${esc(featureTitle(meta, p))}</div>
+      ${sub ? `<div class="muted" style="margin-bottom:6px">${esc(sub)}</div>` : ""}<table>${rows}</table></div>`;
+  }
+  // Icons for layers with style.icon (drawn as small images, not dots)
+  const ICONS = {
+    // flask: white glass, outlined and filled to the shoulder in the layer color
+    flask: c => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 2.6h4.8M8.4 2.6v4.8L3.6 15.4a1.6 1.6 0 0 0 1.4 2.4h10a1.6 1.6 0 0 0 1.4-2.4L11.6 7.4V2.6" fill="#fff" stroke="${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 12.4h8.8l2 3a1.6 1.6 0 0 1-1.4 2.4H5a1.6 1.6 0 0 1-1.4-2.4z" fill="${c}"/></svg>`,
+  };
+  function iconSvg(meta, size) {
+    const st = meta.style || {}, draw = ICONS[st.icon] || ICONS.flask;
+    return draw(st.color || "#555").replace("<svg ", `<svg width="${size}" height="${size}" `);
   }
   // Layer files are stored compactly (see build_data_layers in the script):
   // d.k = field names, d.s = distinct values, d.f = [[geometry or [lon, lat]], [value numbers], category?]
@@ -294,40 +501,127 @@
     if (row.length > 2) props._c = row[2];
     return props;
   }
-  function pointMarker(meta, d, i) {
-    const row = d.f[i], st = meta.style || {};
-    const m = L.circleMarker([row[0][1], row[0][0]], { renderer, radius: st.radius || 3, color: "#ffffff", weight: 0.6,
-      fillColor: extraColor(meta, { properties: { _c: row[2] } }), fillOpacity: 0.9 });
-    m._row = i;
-    return m;
+  // All the points of one layer are drawn by a single canvas layer rather than one marker each:
+  // a Leaflet marker costs about 2.5 KB, so 15,000 green infrastructure points would take ~40 MB;
+  // this way they take well under 1 MB. Clicks find the nearest point under the pointer.
+  const PointCloud = L.Path.extend({
+    initialize(meta, d, idx, options) {
+      L.setOptions(this, options);
+      const st = meta.style || {}, di = d.k.indexOf("_done");
+      this._meta = meta; this._d = d; this._idx = idx; this._hit = -1;
+      this._r = st.radius || 3; this._square = st.shape === "square";
+      this._xy = new Float32Array(idx.length * 2);
+      this._groups = new Map();               // one path per color and finished/unfinished
+      idx.forEach((i, j) => {
+        const row = d.f[i], ff = { properties: { _c: row[2] } }, color = extraColor(meta, ff);
+        const done = !meta.complete || di < 0 || d.s[row[1][di]] !== "0";
+        const key = color + (done ? "" : " x");
+        if (!this._groups.has(key)) this._groups.set(key, { color, done, border: extraBorder(meta, ff), js: [] });
+        this._groups.get(key).js.push(j);
+      });
+    },
+    rowAt(j) { return this._d.f[this._idx[j]]; },
+    _project() {
+      const m = this._map, f = this._d.f;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      this._idx.forEach((i, j) => {
+        const q = m.latLngToLayerPoint([f[i][0][1], f[i][0][0]]);
+        this._xy[2 * j] = q.x; this._xy[2 * j + 1] = q.y;
+        if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+      });
+      const w = this._r + this._clickTolerance() + 2;
+      this._pxBounds = this._idx.length ? L.bounds([x0 - w, y0 - w], [x1 + w, y1 + w]) : null;
+    },
+    _update() { if (this._map) this._updatePath(); },
+    _empty() { return !this._pxBounds || !this._renderer._bounds.intersects(this._pxBounds); },
+    _updatePath() {
+      const R = this._renderer;
+      if (!R._drawing || this._empty()) return;
+      const ctx = R._ctx, b = R._bounds, r = this._r, st = this._meta.style || {}, xy = this._xy;
+      for (const g of this._groups.values()) {
+        ctx.beginPath();
+        for (const j of g.js) {
+          const x = xy[2 * j], y = xy[2 * j + 1];
+          if (x < b.min.x - r || x > b.max.x + r || y < b.min.y - r || y > b.max.y + r) continue;
+          if (this._square) ctx.rect(x - r, y - r, 2 * r, 2 * r);
+          else { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 2 * Math.PI); }
+        }
+        if (st.pipeline) {                  // hollow: white inside, outlined in the category color
+          ctx.globalAlpha = 0.9; ctx.fillStyle = "#ffffff"; ctx.fill();
+          ctx.globalAlpha = 1; ctx.strokeStyle = g.border || g.color; ctx.lineWidth = st.weight || 1.5; ctx.stroke();
+          continue;
+        }
+        ctx.globalAlpha = g.done ? 1 : INCOMPLETE.fillOpacity; ctx.fillStyle = g.color; ctx.fill();
+        ctx.globalAlpha = g.done ? 1 : INCOMPLETE.opacity; ctx.strokeStyle = g.border || "#ffffff";
+        ctx.lineWidth = g.done ? (g.border ? 1 : 0.6) : INCOMPLETE.weight;
+        ctx.setLineDash(g.done ? [] : [2, 1.5]); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.setLineDash([]);
+    },
+    _containsPoint(p) {                     // remembers the nearest point within reach
+      const t = this._r + this._clickTolerance(), xy = this._xy;
+      let best = -1, bd = Infinity;
+      for (let j = 0; j < this._idx.length; j++) {
+        const dx = xy[2 * j] - p.x, dy = xy[2 * j + 1] - p.y;
+        if (Math.abs(dx) <= t && Math.abs(dy) <= t && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = j; }
+      }
+      this._hit = best;
+      return best >= 0;
+    },
+  });
+  // Layers with style.opacity get their own map pane, drawn see-through as a whole, under every other
+  // layer (style.z orders them among themselves), with their own canvas.
+  function seeThrough(meta) {
+    const st = meta.style || {}, name = `pane-${meta.id}`;
+    if (!map.getPane(name)) {
+      const pane = map.createPane(name);
+      pane.style.zIndex = String(Math.min(399, Math.max(201, st.z || 350)));
+      pane.style.opacity = String(st.opacity);
+      pane.classList.add("see-through-pane");
+    }
+    return L.canvas({ pane: name, padding: 0.2 });
   }
   function buildExtra(meta, d) {
     let g;
-    if (d.p) {
-      // Point layers: keep the compact rows and only create markers for what's on screen
-      // (refreshed after every pan/zoom), so thousands of points don't fill memory.
-      g = L.layerGroup();
-      g._d = d; g._meta = meta;
-      g.on("click", e => openFeature(meta, rowProps(d, d.f[e.layer._row]), e.latlng));
-    } else {
-      g = L.geoJSON({ type: "FeatureCollection", features: d.f.map(row => ({ type: "Feature", properties: rowProps(d, row), geometry: row[0] })) }, {
-        renderer,
-        style: f => ({ color: extraColor(meta, f), weight: (meta.style || {}).weight || 1, opacity: 0.9,
-                       fillColor: extraColor(meta, f), fillOpacity: (meta.style || {}).fill === undefined ? 0.15 : meta.style.fill }),
+    if (meta.style && meta.style.icon) {
+      // Icon layers (e.g. partner labs): few features, so every one is drawn as an icon
+      const size = meta.style.size || 20;
+      const icon = L.divIcon({ className: "lab-icon", html: iconSvg(meta, size), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+      g = L.featureGroup();   // featureGroup (not layerGroup) so marker clicks reach g.on("click")
+      d.f.forEach((row, i) => {
+        const mk = L.marker([row[0][1], row[0][0]], { icon, alt: featureTitle(meta, rowProps(d, row)) });
+        mk._row = i;
+        if (canHover && meta.hover) mk.bindTooltip(esc(featureTitle(meta, rowProps(d, row))), { direction: "top", offset: [0, -size / 2] });
+        g.addLayer(mk);
       });
-      g.on("click", e => openFeature(meta, e.layer.feature.properties, e.latlng));
+      g.on("click", e => openFeature(meta, rowProps(d, d.f[e.layer._row]), e.layer.getLatLng()));
+    } else {
+      // Shapes are all drawn. Points keep their compact rows ([lon, lat]) and markers are only
+      // created for what's on screen (refreshed after every pan/zoom), so thousands of points
+      // don't fill memory. A layer can have both (green infrastructure does).
+      g = L.featureGroup();
+      const pts = [], shapes = [];
+      d.f.forEach((row, i) => (typeof row[0][0] === "number" ? pts : shapes).push(i));
+      if (shapes.length) {
+        const own = meta.style && meta.style.opacity !== undefined;
+        g._shapes = L.geoJSON({ type: "FeatureCollection", features: shapes.map(i => ({ type: "Feature",
+          properties: rowProps(d, d.f[i]), geometry: d.f[i][0] })) },
+          { renderer: own ? seeThrough(meta) : renderer, interactive: meta.interactive !== false,
+            style: f => shapeStyle(meta, f) });
+        g._own = own;
+        g.addLayer(g._shapes);
+      }
+      if (pts.length) { g._points = new PointCloud(meta, d, pts, { renderer }); g.addLayer(g._points); }
+      g.on("click", e => {
+        const l = e.layer;                 // the shape or point layer that was clicked
+        if (l.feature) openFeature(meta, l.feature.properties, e.latlng);
+        else if (l === g._points && l._hit >= 0) {
+          const row = l.rowAt(l._hit);
+          openFeature(meta, rowProps(d, row), L.latLng(row[0][1], row[0][0]));
+        }
+      });
     }
     return g;
-  }
-  function refreshPoints(g) {
-    if (!g._d || !map.hasLayer(g)) return;
-    const b = map.getBounds().pad(0.25), d = g._d;
-    g.clearLayers();
-    for (let i = 0; i < d.f.length; i++) {
-      const c = d.f[i][0];
-      if (c[1] >= b.getSouth() && c[1] <= b.getNorth() && c[0] >= b.getWest() && c[0] <= b.getEast())
-        g.addLayer(pointMarker(g._meta, d, i));
-    }
   }
   function openFeature(meta, props, latlng) {
     L.popup({ maxWidth: Math.min(320, window.innerWidth - 50) }).setLatLng(latlng)
@@ -335,8 +629,9 @@
   }
   // Draw order: shapes, then points, then CWQT sites on top.
   function restack() {
-    EXTRA.forEach((m, i) => { const l = extraState[i].layer;
-      if (m.kind === "point" && l && map.hasLayer(l)) l.eachLayer(x => x.bringToFront()); });
+    const on = EXTRA.map((m, i) => extraState[i].layer).filter(l => l && map.hasLayer(l));
+    on.forEach(l => { if (l._shapes && !l._own) l._shapes.bringToFront(); });
+    on.forEach(l => { if (l._points) l._points.bringToFront(); });
     if (cwqtLayer) cwqtLayer.eachLayer(x => x.bringToFront());
   }
   function syncExtra() {
@@ -345,8 +640,7 @@
       const st = extraState[i], show = st.checked && z >= (meta.minZoom || 0);
       if (st.layer) {
         if (show && !map.hasLayer(st.layer)) st.layer.addTo(map);
-        if (!show && map.hasLayer(st.layer)) { map.removeLayer(st.layer); if (st.layer._d) st.layer.clearLayers(); }
-        if (show && st.layer._d) refreshPoints(st.layer);
+        if (!show && map.hasLayer(st.layer)) map.removeLayer(st.layer);
       }
       const hintEl = document.getElementById(`extra-hint-${i}`);
       if (hintEl) {
@@ -385,13 +679,13 @@
   const earlier = D.layers.map((l, i) => [l, i]).filter(([l]) => l.earlier);
   let html = `
     <details class="layer-group" open>
-      <summary>${chev}CWQT water quality <small>Enterococcus</small></summary>
+      <summary>${chev}CWQT Water Quality <small>Enterococcus</small></summary>
       <div class="group-body">
         ${check("cwqt-on", "Show sampling sites", true)}
         <div class="opts" id="cwqt-opts">
           <div class="sub-label">Show results for</div>
           ${main.map(([l, i]) => radio("cwqt", i, l.name, i === 0)).join("")}
-          ${earlier.length ? `<details class="subgroup"><summary>${chev}Earlier seasons</summary>
+          ${earlier.length ? `<details class="subgroup"><summary>${chev}Earlier Seasons</summary>
             <div class="opts">${earlier.map(([l, i]) => radio("cwqt", i, l.name, false)).join("")}</div></details>` : ""}
         </div>
       </div>
@@ -401,10 +695,12 @@
       <summary>${chev}${esc(gname)}</summary>
       <div class="group-body">
         ${EXTRA.map((l, i) => [l, i]).filter(([l]) => l.group === gname).map(([l, i]) =>
-          check(`extra-${i}`, l.name, false) + `<div class="hint" id="extra-hint-${i}" hidden></div>`).join("")}
+          (l.info ? `<div class="opt-row">${check(`extra-${i}`, l.name, false)}<button class="info-btn" type="button" data-info="${i}" aria-expanded="false" aria-controls="info-pop" aria-label="About ${esc(l.name)}" title="About this layer">i</button></div>`
+                  : check(`extra-${i}`, l.name, false))
+          + `<div class="hint" id="extra-hint-${i}" hidden></div>`).join("")}
       </div>
     </details>`).join("")}
-    <details class="layer-group"${small() ? "" : " open"}>
+    <details class="layer-group">
       <summary>${chev}Basemap</summary>
       <div class="group-body">
         ${BASEMAPS.map((b, i) => radio("basemap", i, b.name, i === 0)).join("")}
@@ -421,7 +717,13 @@
   panel.addEventListener("change", e => {
     const t = e.target;
     if (t.name === "cwqt") { cwqtIndex = Number(t.value); markSelected("cwqt"); showCwqt(); map.closePopup(); }
-    else if (t.name === "basemap") { setBasemap(Number(t.value)); markSelected("basemap"); }
+    else if (t.name === "basemap") {
+      const b = BASEMAPS[Number(t.value)], ww = document.getElementById("waterways-on");
+      setBasemap(Number(t.value)); markSelected("basemap");
+      // Light gray turns the streams overlay on; Streets and Satellite turn it off (the checkbox can
+      // still turn it back on over them)
+      if (b.streams !== undefined && ww.checked !== b.streams) { ww.checked = b.streams; setWaterways(b.streams); updateHint(); }
+    }
     else if (t.id === "cwqt-on") {
       cwqtOn = t.checked; document.getElementById("cwqt-opts").classList.toggle("disabled", !cwqtOn); showCwqt();
     }
@@ -434,8 +736,44 @@
     btn.setAttribute("aria-expanded", String(open));
   }
   btn.addEventListener("click", e => { e.stopPropagation(); openPanel(panel.hidden); });
-  document.addEventListener("click", e => { if (!panel.hidden && !panel.contains(e.target) && e.target !== btn) openPanel(false); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && !panel.hidden) { openPanel(false); btn.focus(); } });
+  document.addEventListener("click", e => {
+    if (!panel.hidden && !panel.contains(e.target) && e.target !== btn && !infoPop.contains(e.target)) openPanel(false);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!infoPop.hidden) { closeInfo(true); return; }          // the info box first, then the menu
+    if (!panel.hidden) { openPanel(false); btn.focus(); }
+  });
+
+  // ---------- "i" boxes (the "info" text of a layer in data/layers.json) ----------
+  const infoPop = document.getElementById("info-pop");
+  let infoFrom = null;                                        // the "i" button that opened the box
+  function openInfo(i, from) {
+    const meta = EXTRA[i];
+    if (infoFrom) infoFrom.setAttribute("aria-expanded", "false");
+    document.getElementById("info-title").textContent = meta.name;
+    // The info text is written (and escaped) by the script from layers.json
+    document.getElementById("info-body").innerHTML = meta.info +
+      `<a class="info-link" href="${esc(meta.infoLink || "data-sources.html")}">Data disclosures &amp; sources →</a>`;
+    infoPop.hidden = false;
+    infoFrom = from; from.setAttribute("aria-expanded", "true");
+    document.getElementById("info-close").focus();
+  }
+  function closeInfo(refocus) {
+    infoPop.hidden = true;
+    if (infoFrom) { infoFrom.setAttribute("aria-expanded", "false"); if (refocus) infoFrom.focus(); }
+    infoFrom = null;
+  }
+  panel.addEventListener("click", e => {
+    const b = e.target.closest(".info-btn");
+    if (!b) return;
+    e.preventDefault();
+    if (!infoPop.hidden && infoFrom === b) closeInfo(false); else openInfo(Number(b.dataset.info), b);
+  });
+  document.getElementById("info-close").addEventListener("click", () => closeInfo(true));
+  document.addEventListener("click", e => {
+    if (!infoPop.hidden && !infoPop.contains(e.target) && !e.target.closest(".info-btn")) closeInfo(false);
+  });
 
   // ---------- legend (bottom right) ----------
   const Legend = L.Control.extend({
@@ -445,12 +783,9 @@
       if (!small()) d.open = true;
       d.innerHTML =
         `<summary>${chev}Legend</summary>
-         <div style="margin-top:6px"><b>Enterococcus geometric mean</b></div>
-         <div class="muted" style="margin-bottom:6px">Most probable number (MPN) per 100 ml</div>` +
-        ["good", "advisory", "poor"].map(k => `<div class="row"><span class="dot" style="background:${C.colors[k]}"></span>${esc(C.labels[k])}</div>`).join("") +
-        `<div class="row" style="margin-top:4px"><span class="dot" style="width:9px;height:9px;border:1.5px dashed ${C.ink2};opacity:.8"></span>Fewer than ${C.minN} samples</div>
+         <div id="legend-cwqt"></div>
          <div id="legend-extra"></div>
-         <div class="muted" style="margin-top:6px">${esc(D.updated)}. Click a site for details.</div>`;
+         <div style="margin-top:8px"><a id="sources-link" href="data-sources.html">Data disclosures &amp; sources</a></div>`;
       L.DomEvent.disableClickPropagation(d);
       L.DomEvent.disableScrollPropagation(d);
       return d;
@@ -458,20 +793,41 @@
   });
   map.addControl(new Legend());
   function updateLegend() {
-    const box = document.getElementById("legend-extra");
-    if (!box) return;
-    const sw = (meta, c) => meta.kind === "point"
+    const top = document.getElementById("legend-cwqt"), box = document.getElementById("legend-extra");
+    if (!top || !box) return;
+    // CWQT sites: only while they're shown; the title names the selected results
+    top.innerHTML = !cwqtOn ? "" :
+      `<div style="margin-top:6px"><b>Enterococcus Bacteria Levels (${esc(D.layers[cwqtIndex].legend || D.layers[cwqtIndex].name)})</b></div>
+       <div class="muted" style="margin-bottom:6px">Most probable number (MPN) per 100 ml (geometric mean)</div>` +
+      ["good", "advisory", "poor"].map(k => `<div class="row">${dropSvg(C.colors[k])}${esc(C.labels[k])}</div>`).join("") +
+      `<div class="row" style="margin-top:4px">${dropSvg("#ffffff", { stroke: C.ink2, dash: true, w: 10 })}Fewer than ${C.minN} samples</div>
+       <div class="muted" style="margin-top:4px">Click a site for details.</div>`;
+    const sw = (meta, c) => meta.style && meta.style.opacity !== undefined
+      ? `<span class="dot" style="border-radius:2px;background:${c};opacity:${meta.style.opacity}"></span>`
+      : meta.style && meta.style.icon
+      ? `<span style="display:inline-block;width:14px;margin-right:4px;vertical-align:-3px">${iconSvg(meta, 14)}</span>`
+      : meta.style && meta.style.shape === "square" ? squareSvg(c, meta.style.border || c)
+      : meta.style && meta.style.hatch ? clearHatchSvg(meta.style.hatch, meta.style.border || c)
+      : meta.kind === "point"
       ? `<span class="dot" style="width:9px;height:9px;background:${c}"></span>`
       : `<span class="dot" style="border-radius:2px;background:${c}55;border:1.5px solid ${c}"></span>`;
-    let html = "", lastHead = null;
+    let html = "", lastHead = null, pending = false;
+    const closeGroup = () => {                // one "not yet complete" key under a group that uses it
+      if (pending) html += `<div class="row" style="margin-top:2px">${squareSvg("#8a8f99", "#5d6470", { dash: true, op: 0.25 })}Not yet complete (in design or construction)</div>`;
+      pending = false;
+    };
     EXTRA.forEach((meta, i) => {
       if (!extraState[i].checked) return;
-      const head = meta.categories ? meta.name : meta.group;   // layers with types get their own heading
-      if (head !== lastHead) { html += `<div style="margin-top:8px"><b>${esc(head)}</b></div>`; lastHead = head; }
-      html += meta.categories
+      const pipe = meta.style && meta.style.pipeline;
+      const head = meta.categories && !pipe ? meta.name : meta.group;   // layers with types get their own heading
+      if (head !== lastHead) { closeGroup(); html += `<div style="margin-top:8px"><b>${esc(head)}</b></div>`; lastHead = head; }
+      html += pipe ? `<div class="row">${hatchSvg("#7d8a76", "#56654f")}${esc(meta.name)}</div>`
+        : meta.categories
         ? meta.categories.classes.map(c => `<div class="row">${sw(meta, c.color)}${esc(c.label)}</div>`).join("")
         : `<div class="row">${sw(meta, meta.style.color || "#555")}${esc(meta.name)}</div>`;
+      if (meta.complete) pending = true;
     });
+    closeGroup();
     box.innerHTML = html;
   }
 

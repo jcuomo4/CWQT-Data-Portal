@@ -4,32 +4,141 @@
     "files: file names or patterns in this data/ folder (* matches anything, so a new dated download",
     "  replaces the old one automatically; when several files match, the newest name wins).",
     "  Files must be GeoJSON in latitude/longitude (see the README for converting shapefiles or KML).",
-    "fields: properties to keep, in popup order, as {property: label}. Everything else is dropped",
-    "  so the map loads fast. values: optional lookups that turn codes into readable text.",
+    "files: file names or patterns inside this data/ folder, including the subfolder, e.g.",
+    "  \"flooding/nj_cafe_4ft_*.geojson\" (* matches anything, so a new dated download replaces the old one",
+    "  automatically; when several files match, the newest name wins). If a file isn't in the folder named,",
+    "  the other folders are searched too. Files must be GeoJSON in latitude/longitude (see the README).",
     "title: property shown in bold at the top of the popup.",
-    "style: color (hex), radius (points, in pixels), fill (0-1, polygons), weight (outline width).",
-    "categories: optional; color features by one property. Values not listed use 'other'.",
+    "style: color (hex), radius (points, in pixels), fill (0-1, polygons), weight (outline width), border (outline color), shape (\"square\" draws points as small squares).",
+    "categories: optional; color features by one property. Values not listed use 'other' (\"other\": false leaves it out of the legend).",
     "minZoom: hide the layer when zoomed out further than this (11 = citywide, 14 = neighborhood).",
-    "on: true to show the layer when the map opens."
+    "on: true to show the layer when the map opens.",
+    "where: optional filter, e.g. {\"field\": \"status\", \"equals\": \"Active\"} or \"not_equals\".",
+    "style.icon: draw an icon instead of a dot (\"flask\"); style.size is its height in pixels.",
+    "subtitle: property shown under the popup title. contacts: a property written like",
+    "  'Lab Manager: Anna Weiss; Lab Tech: Reese LeVea', shown as one row per person.",
+    "hover: true shows the popup title when the mouse is over a feature.",
+    "where can also use \"in_list\" / \"not_in_list\" with the name of a list under \"lists\" at the bottom",
+    "  of this file (the green infrastructure layers use this to sort asset types).",
+    "file_labels: {file pattern: label}; the label is added to the popup subtitle, e.g.",
+    "  'Vegetated Green Infrastructure · Regulated Project'.",
+    "complete: features whose field starts with this text count as finished. group_field: a second",
+    "  status field (DEP's status group); when the two disagree, a feature counts as finished only if",
+    "  it has a valid construction date. only: \"complete\" keeps just finished features, \"pipeline\"",
+    "  just unfinished ones (style.pipeline draws them hollow / hatched). built_date: date fields to",
+    "  show (as month and year) for finished features; dates before min_year or in the future are",
+    "  treated as errors and left out. Add \"_built\" to fields to show it, and \"_status\" for the",
+    "  status (with the status group added when they disagree).",
+    "categories classes can use \"list\" (a list under \"lists\") instead of \"values\".",
+    "sources: more files for the same layer, each with its own \"files\", \"where\" and \"map\". map renames",
+    "  a file's fields to the layer's field names: {layer field: source field}, or a list of source",
+    "  fields (the first one filled in wins), or {\"value\": text} (the same for every feature), or",
+    "  {\"from\": field, \"map\": {code: value}, \"default\": value}, or {\"lookup\": {\"file\", \"key\",",
+    "  \"value\", \"match\"}} (look the value up in another file, e.g. county from municipality).",
+    "  missing: {field: [values that mean 'unknown']}; values: lookups for that file only.",
+    "where can also be a list (all must pass), {\"all\": [...]} or {\"any\": [...]}, and use \"in\" / \"not_in\"",
+    "  (a list written in place) and \"contains\" / \"not_contains\". Text is compared ignoring case.",
+    "format: {field: how}: title (ALL CAPS -> Title Case), name (also spells out TWP, BORO, CNTY),",
+    "  yesno (Y/N), pct (45.2 -> 45%), int (1,234), dec1 (one decimal), ordinal (0.60 -> 60th),",
+    "  inches (15 -> 15 in; 0 or less = unknown), nyc_county (Kings -> Kings (Brooklyn)).",
+    "title_text / subtitle_text: the same popup title / subtitle for every feature.",
+    "style.hatch: fill shapes with diagonal lines in this color (see-through between the lines).",
+    "simplify: how much to simplify outlines, in degrees (default 0.00001, about 1 m); can also be set per source.",
+    "interactive: false makes a layer's shapes ignore clicks (no popup), so features underneath can",
+    "  still be clicked. The flood layers use this.",
+    "info: text for the \"i\" button next to the layer's checkbox, as a list of lines. A line starting",
+    "  with \"- \" is a bullet; **text** is bold. info_link: the page the box links to at the end",
+    "  (\"data-sources.html#flooding\" opens the Data Disclosures & Sources page at its Flooding table).",
+    "style.opacity: draw the layer at this see-through level as a whole, instead of shape by shape, so",
+    "  overlapping shapes (e.g. the NYC and New Jersey files of one flood layer) don't look darker where",
+    "  they overlap. style.z: its drawing order among such layers (higher is on top; all of them sit",
+    "  under the other map layers).",
+    "drop_inside (in a source): {\"file\", \"where\"}; leaves out features lying mostly inside the shapes",
+    "  of that file that pass the \"where\" filter. The NJ FEMA flood zones use it to leave out the",
+    "  Passaic County towns the portal doesn't cover (the FEMA file has no town names).",
+    "Lists of place names match NJDEP's spellings either way: \"Wayne Township\" also matches \"WAYNE TWP\",",
+    "  and \"Haledon Borough\" matches \"HALEDON BORO\".",
+    "min_area: leave out polygon parts and holes smaller than this many square meters (the flood",
+    "  layers use 400, about a tenth of an acre, to drop specks left over from raster-based maps)."
   ],
   "layers": [
     {
+      "id": "labs_active",
+      "group": "Partner Laboratories",
+      "name": "Active Labs",
+      "files": [
+        "cwqt/CWQT_Partner_Labs*.geojson"
+      ],
+      "where": {
+        "field": "status",
+        "equals": "Active"
+      },
+      "title": "name",
+      "subtitle": "status",
+      "contacts": "lab_contacts",
+      "fields": {
+        "address": "Address"
+      },
+      "style": {
+        "icon": "flask",
+        "color": "#0d4ab2",
+        "size": 20
+      },
+      "on": true,
+      "hover": true
+    },
+    {
+      "id": "labs_historic",
+      "group": "Partner Laboratories",
+      "name": "Historic Labs",
+      "files": [
+        "cwqt/CWQT_Partner_Labs*.geojson"
+      ],
+      "where": {
+        "field": "status",
+        "not_equals": "Active"
+      },
+      "title": "name",
+      "subtitle": "status",
+      "contacts": "lab_contacts",
+      "fields": {
+        "address": "Address"
+      },
+      "style": {
+        "icon": "flask",
+        "color": "#8a8f99",
+        "size": 20
+      },
+      "on": false,
+      "hover": true
+    },
+    {
       "id": "outfalls",
-      "group": "Sewers & stormwater",
+      "group": "Sewers & Stormwater",
       "name": "Outfalls",
-      "files": ["NYC_Citywide_Outfalls_*.json"],
+      "files": [
+        "sewers_stormwater/NYC_Citywide_Outfalls_*.json"
+      ],
       "title": "unitid",
       "fields": {
         "outfall_ty": "Type",
+        "cso_id": "CSO ID",
         "location": "Location",
+        "municipality": "Municipality",
+        "county": "County",
         "receiving_": "Receiving water",
+        "solids": "Solids/floatables control",
+        "status": "Status",
         "of_size": "Size",
-        "ownership": "Owner"
+        "ownership": "Owner",
+        "pipe_material": "Pipe material",
+        "pipe_height": "Pipe height",
+        "receiving_area": "Receiving area"
       },
       "values": {
         "outfall_ty": {
           "CSO": "Combined sewer overflow (CSO)",
-          "MS4": "Municipal separate storm sewer (MS4)",
+          "MS4": "Separate storm sewer (MS4)",
           "HIGHWAY": "Highway",
           "DIRECT": "Direct drainage",
           "PLANT": "Wastewater treatment plant",
@@ -50,40 +159,482 @@
           "OTH": "Other"
         }
       },
-      "style": { "radius": 3.5 },
+      "style": {
+        "radius": 3.5
+      },
       "categories": {
         "field": "outfall_ty",
         "label": "Outfall type",
         "classes": [
-          { "values": ["CSO"], "label": "Combined sewer overflow (CSO)", "color": "#6250d6" },
-          { "values": ["MS4"], "label": "Separate storm sewer (MS4)", "color": "#2a78d6" },
-          { "values": ["HIGHWAY"], "label": "Highway", "color": "#d55181" },
-          { "values": ["DIRECT"], "label": "Direct drainage", "color": "#8c5a3c" }
+          {
+            "values": [
+              "CSO"
+            ],
+            "label": "Combined sewer overflow (CSO)",
+            "color": "#8c5a3c"
+          },
+          {
+            "values": [
+              "MS4"
+            ],
+            "label": "Separate storm sewer (MS4)",
+            "color": "#2a78d6"
+          },
+          {
+            "values": [
+              "HIGHWAY"
+            ],
+            "label": "Highway",
+            "color": "#d55181"
+          },
+          {
+            "values": [
+              "DIRECT"
+            ],
+            "label": "Direct drainage",
+            "color": "#6250d6"
+          }
         ],
-        "other": { "label": "Other (treatment plant, culvert, inlet…)", "color": "#8a8f99" }
+        "other": {
+          "label": "Other (treatment plant, culvert, inlet…)",
+          "color": "#8a8f99"
+        }
       },
       "minZoom": 12,
-      "on": false
+      "on": false,
+      "sources": [
+        {
+          "_note": "NJDEP combined sewer overflow outfalls. NJDEP's file has no county, so it is looked up from the municipality in the NJ Overburdened Communities file.",
+          "files": [
+            "sewers_stormwater/NJ_CSO_Outfalls*.geojson"
+          ],
+          "map": {
+            "unitid": [
+              "OUTFALL_ALT",
+              "CSO_ID"
+            ],
+            "outfall_ty": {
+              "value": "CSO"
+            },
+            "cso_id": "CSO_ID",
+            "municipality": "MUNICIPALITY",
+            "county": {
+              "lookup": {
+                "file": "disadvantaged_communities/NJ_Overburdened_Communities*.geojson",
+                "key": "NAME",
+                "value": "COUNTY",
+                "match": "MUNICIPALITY"
+              }
+            },
+            "receiving_": "RECV_WATER",
+            "solids": "SOLIDS_FLOATABLES",
+            "status": "CSO_STAT"
+          },
+          "where": {
+            "any": [
+              {
+                "field": "county",
+                "in_list": "nj_counties"
+              },
+              {
+                "all": [
+                  {
+                    "field": "county",
+                    "equals": "Passaic"
+                  },
+                  {
+                    "field": "municipality",
+                    "in_list": "nj_passaic_municipalities"
+                  }
+                ]
+              }
+            ]
+          },
+          "format": {
+            "county": "title",
+            "solids": "yesno"
+          }
+        },
+        {
+          "_note": "NJDEP MS4 outfall inventory. Discharge code R12 (highway agencies) is drawn as Highway; the rest as separate storm sewer (MS4). Owner is the permit holder (FACILITY_NAME), or OWNERTYPE when that is blank. About 200 rows have no county (written as 0); their county comes from other rows with the same permit holder.",
+          "files": [
+            "sewers_stormwater/NJ_MS4_Outfalls*.geojson"
+          ],
+          "map": {
+            "unitid": "OUTFALL_ID",
+            "outfall_ty": {
+              "from": "DISCHARGECODE",
+              "map": {
+                "R12": "HIGHWAY"
+              },
+              "default": "MS4"
+            },
+            "location": "ROADNAME",
+            "municipality": "MUNICIPALITY",
+            "county": [
+              "COUNTY",
+              {
+                "lookup": {
+                  "file": "sewers_stormwater/NJ_MS4_Outfalls*.geojson",
+                  "key": "FACILITY_NAME",
+                  "value": "COUNTY",
+                  "match": "FACILITY_NAME",
+                  "ignore": [
+                    "0"
+                  ]
+                }
+              }
+            ],
+            "ownership": [
+              "FACILITY_NAME",
+              "OWNERTYPE"
+            ],
+            "pipe_material": "PIPEMATERIAL",
+            "pipe_height": "PIPEHEIGHT",
+            "receiving_area": "TYPEAREARECEIVING"
+          },
+          "missing": {
+            "location": [
+              "TBD",
+              "N/A",
+              "NA",
+              "Unknown",
+              "None",
+              "0",
+              "?",
+              "-"
+            ],
+            "ownership": [
+              "Unknown",
+              "Unsure",
+              "None",
+              "0"
+            ],
+            "pipe_material": [
+              "Unknown",
+              "Unk",
+              "?",
+              "Other",
+              "Not Applicable",
+              "N/A",
+              "<Null>",
+              "Unknown/Could *",
+              "None",
+              "0"
+            ],
+            "receiving_area": [
+              "Unknown",
+              "Other",
+              "None",
+              "N/A",
+              "0",
+              "?"
+            ],
+            "county": [
+              "0"
+            ]
+          },
+          "values": {
+            "pipe_material": {
+              "RCP": "Reinforced concrete (RCP)",
+              "ERCP": "Elliptical reinforced concrete (ERCP)",
+              "CONC": "Concrete",
+              "CONCRETE": "Concrete",
+              "PRECAST": "Precast concrete",
+              "CMP": "Corrugated metal (CMP)",
+              "CORR. METAL": "Corrugated metal (CMP)",
+              "METAL": "Metal",
+              "PVC": "PVC (plastic)",
+              "HDPE": "HDPE (plastic)",
+              "PLASTIC": "Plastic",
+              "VCP": "Vitrified clay (VCP)",
+              "CLAY": "Clay",
+              "DI": "Ductile iron",
+              "DIP": "Ductile iron",
+              "CIP": "Cast iron",
+              "CAST IRON": "Cast iron",
+              "BRICK": "Brick"
+            }
+          },
+          "where": {
+            "any": [
+              {
+                "field": "county",
+                "in_list": "nj_counties"
+              },
+              {
+                "all": [
+                  {
+                    "field": "county",
+                    "equals": "Passaic"
+                  },
+                  {
+                    "field": "municipality",
+                    "in_list": "nj_passaic_municipalities"
+                  }
+                ]
+              }
+            ]
+          },
+          "format": {
+            "location": "title",
+            "county": "title",
+            "ownership": "name",
+            "pipe_height": "inches",
+            "receiving_area": "title",
+            "pipe_material": "title"
+          }
+        }
+      ]
     },
     {
       "id": "cso_drainage",
-      "group": "Sewers & stormwater",
-      "name": "Combined sewer drainage areas",
-      "files": ["NYC_Drainage_Areas/NYC_combinedsewer_drainage_area*.json"],
+      "group": "Sewers & Stormwater",
+      "name": "Combined sewer drainage areas (NYC)",
+      "files": [
+        "sewers_stormwater/NYC_combinedsewer_drainage_area*.json"
+      ],
       "title": "outfall",
       "titlePrefix": "Drains to outfall ",
-      "fields": { "acreage": "Acres", "population": "Population" },
-      "style": { "color": "#6250d6", "fill": 0.06, "weight": 1 },
+      "fields": {
+        "acreage": "Acres",
+        "population": "Population"
+      },
+      "style": {
+        "color": "#8c5a3c",
+        "fill": 0.06,
+        "weight": 1
+      },
       "on": false
     },
     {
-      "id": "gi_points",
-      "group": "Green infrastructure",
-      "name": "Green infrastructure sites",
-      "files": ["NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json"],
+      "id": "flood_stormwater",
+      "group": "Flooding",
+      "name": "Stormwater Flooding (NYC)",
+      "files": [
+        "flooding/nyc_stormwater_moderate_current_*.geojson"
+      ],
+      "interactive": false,
+      "categories": {
+        "field": "Flooding_Category",
+        "label": "Moderate rainstorm, today's sea level",
+        "classes": [
+          {
+            "values": [
+              "1"
+            ],
+            "label": "Nuisance flooding (4 in to 1 ft deep)",
+            "color": "#b9a6ea"
+          },
+          {
+            "values": [
+              "2"
+            ],
+            "label": "Deep and contiguous flooding (1 ft or deeper)",
+            "color": "#6a48c4"
+          }
+        ],
+        "other": false
+      },
+      "style": {
+        "opacity": 0.6,
+        "z": 330,
+        "weight": 0
+      },
+      "simplify": 5e-05,
+      "on": false,
+      "info": [
+        "Where a moderate rainstorm (2.13 inches of rain per hour, about a 1-in-10 chance in any year) is expected to leave standing water in New York City, at today's sea level.",
+        "Lighter shading: 4 inches to 1 foot deep. Darker shading: 1 foot or deeper. Only areas of a quarter acre or more are shown.",
+        "Modeled by NYC DEP and the Mayor's Office of Climate & Environmental Justice (NYC Stormwater Flood Maps, 2021; data updated December 2024). This is a model, not a forecast of any single storm, and not an insurance map.",
+        "No comparable map exists for the New Jersey part of the portal."
+      ],
+      "info_link": "data-sources.html#flooding",
+      "min_area": 400
+    },
+    {
+      "id": "flood_fema",
+      "group": "Flooding",
+      "name": "FEMA 100-Year Flood Zone",
+      "_note": "NYC: FEMA's 2015 preliminary map (from NYC DCP). New Jersey: Rutgers' statewide FEMA 1% composite (preliminary maps where they exist, FEMA's effective maps elsewhere), kept to the portal's counties by FEMA county map ID (DFIRM_ID: Hudson 34017C, Bergen 34003C, Essex 34013C, Union 34039C, Middlesex 34023C, Somerset 34035C, Passaic 34031C). The file has no town names, so zones in the Passaic County towns the portal leaves out are dropped using the town shapes in the inland +3 ft file.",
+      "sources": [
+        {
+          "files": [
+            "flooding/nyc_pfirm_2015_1pct_*.geojson"
+          ],
+          "where": {
+            "field": "FLD_ZONE",
+            "in": [
+              "A",
+              "AE",
+              "AH",
+              "AO",
+              "V",
+              "VE"
+            ]
+          }
+        },
+        {
+          "files": [
+            "flooding/nj_fema_1pct_*.geojson"
+          ],
+          "where": [
+            {
+              "field": "DFIRM_ID",
+              "in": [
+                "34017C",
+                "34003C",
+                "34013C",
+                "34039C",
+                "34023C",
+                "34035C",
+                "34031C"
+              ]
+            },
+            {
+              "field": "FLD_ZONE",
+              "in": [
+                "A",
+                "AE",
+                "AH",
+                "AO",
+                "V",
+                "VE"
+              ]
+            }
+          ],
+          "drop_inside": {
+            "file": "flooding/nj_inland_dfe_3ft_*.geojson",
+            "where": [
+              {
+                "field": "COUNTY",
+                "equals": "Passaic"
+              },
+              {
+                "field": "MUN",
+                "not_in_list": "nj_passaic_municipalities"
+              }
+            ]
+          }
+        }
+      ],
+      "interactive": false,
+      "style": {
+        "color": "#74aee3",
+        "opacity": 0.6,
+        "z": 320,
+        "weight": 0
+      },
+      "simplify": 6e-05,
+      "on": false,
+      "info": [
+        "Areas with a 1% chance of flooding in any year (the \"100-year flood\") from coastal storm surge or rivers, based on FEMA flood maps. These are not the maps currently used for flood insurance.",
+        "- **New York City:** FEMA's preliminary map (issued 2013, revised 2015). The city's building code uses the stricter of this map and the 2007 insurance map until FEMA issues new maps.",
+        "- **New Jersey:** FEMA's preliminary maps where they exist: Hudson and Middlesex (2015), Union (2015–2016), Bergen and Essex (2017, coastal and lower-river areas), part of Somerset (2021). Everywhere else, including Passaic, FEMA's current official maps (dates vary by county, 2006–2020). Compiled statewide by Rutgers University from FEMA data as of March 2025.",
+        "- Preliminary maps have not been finalized and may still change.",
+        "- Does not account for sea level rise or for rainfall flooding away from rivers. 500-year zones are not shown.",
+        "Sources: FEMA; NYC Department of City Planning; Rutgers University."
+      ],
+      "info_link": "data-sources.html#flooding",
+      "min_area": 400
+    },
+    {
+      "id": "flood_future",
+      "group": "Flooding",
+      "name": "Future 100-Year Flood Zone (climate-adjusted)",
+      "_note": "Three files drawn as one layer: NYC DCP's 2080s 1% floodplain, NJDEP's Tidal Climate Adjusted Flood Elevation (CAFE, FEMA + 4 ft; open water left out) and Rutgers' NJ Inland Design Flood Elevation (FEMA + 3 ft). Drawn under the FEMA layer in a darker blue, so the extra area shows.",
+      "sources": [
+        {
+          "files": [
+            "flooding/nyc_future_floodplain_2080s_1pct_*.geojson"
+          ]
+        },
+        {
+          "files": [
+            "flooding/nj_cafe_4ft_*.geojson"
+          ],
+          "where": [
+            {
+              "field": "FLD_ZONE",
+              "not_equals": "OW"
+            },
+            {
+              "field": "COUNTY",
+              "in_list": "nj_counties"
+            }
+          ]
+        },
+        {
+          "files": [
+            "flooding/nj_inland_dfe_3ft_*.geojson"
+          ],
+          "where": {
+            "any": [
+              {
+                "field": "COUNTY",
+                "in_list": "nj_counties"
+              },
+              {
+                "all": [
+                  {
+                    "field": "COUNTY",
+                    "equals": "Passaic"
+                  },
+                  {
+                    "field": "MUN",
+                    "in_list": "nj_passaic_municipalities"
+                  }
+                ]
+              }
+            ]
+          },
+          "simplify": 0.0001,
+          "_note": "Raster-based (10 ft grid), so its outlines are simplified a bit more (about 10 m)."
+        }
+      ],
+      "interactive": false,
+      "style": {
+        "color": "#1f3f8f",
+        "opacity": 0.6,
+        "z": 310,
+        "weight": 0
+      },
+      "simplify": 6e-05,
+      "on": false,
+      "info": [
+        "Areas expected to flood in a 100-year storm once future conditions are added. The adjustment differs by area:",
+        "- **New York City:** about 3.75 feet (45 inches) of sea level rise, the high-end estimate for the 2080s (NPCC4), added to FEMA's 2015 preliminary flood heights. NYC Department of City Planning, 2026. For planning only; not regulatory.",
+        "- **New Jersey coast and tidal rivers:** FEMA flood height + 4 feet (NJDEP's Tidal Climate Adjusted Flood Elevation, based on projected sea level rise by 2100). Adopted January 2026; the rules are under NJDEP review, with older rules still allowed through July 2027.",
+        "- **New Jersey inland rivers:** FEMA flood height + 3 feet, Rutgers University's estimate of the design flood level in NJDEP's 2023 Inland Flood Protection Rule (prepared with NJDEP; shown in NJDEP's Flood Indicator Tool). For planning only; the legal line is set site by site.",
+        "- NYC river floodplains (for example the Bronx River) have no future version."
+      ],
+      "info_link": "data-sources.html#flooding",
+      "min_area": 400
+    },
+    {
+      "id": "gi_vegetated",
+      "group": "Green Infrastructure (NYC)",
+      "name": "Vegetated Green Infrastructure",
+      "files": [
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"
+      ],
+      "file_labels": {
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json": "Porous Pavement",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json": "Median",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json": "Regulated Project"
+      },
+      "where": {
+        "field": "asset_type",
+        "not_in_list": "green_grey_types",
+        "note_unless_in": "vegetated_types"
+      },
       "title": "asset_type",
       "fields": {
-        "status_gro": "Status",
+        "_status": "Status",
+        "_built": "Constructed",
         "project_na": "Project",
         "nyc_waters": "Waterbody",
         "outfall": "Outfall"
@@ -93,45 +644,357 @@
           "ROWB": "Right-of-way bioswale",
           "ROWGS": "Right-of-way greenstrip",
           "ROWRG": "Right-of-way rain garden",
-          "ROWSGS": "Right-of-way stormwater greenstrip"
+          "ROWSGS": "Right-of-way stormwater greenstreet",
+          "ROWEB": "Right-of-way enhanced bioretention"
         }
       },
-      "style": { "color": "#1a9e6e", "radius": 2.5 },
-      "minZoom": 14,
-      "on": false
+      "complete": {
+        "field": "status",
+        "starts_with": "Constructed",
+        "group_field": "status_gro"
+      },
+      "built_date": {
+        "fields": [
+          "constructed_date",
+          "constructe",
+          "constracte"
+        ],
+        "min_year": 2000
+      },
+      "style": {
+        "color": "#2b8a3e",
+        "border": "#17602a",
+        "shape": "square",
+        "radius": 3,
+        "fill": 0.7,
+        "weight": 1
+      },
+      "minZoom": 12,
+      "on": false,
+      "only": "complete"
     },
     {
-      "id": "gi_porous",
-      "group": "Green infrastructure",
-      "name": "Porous pavement",
-      "files": ["NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json"],
+      "id": "gi_green_grey",
+      "group": "Green Infrastructure (NYC)",
+      "name": "Green-Grey Infrastructure",
+      "files": [
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"
+      ],
+      "file_labels": {
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json": "Porous Pavement",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json": "Median",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json": "Regulated Project"
+      },
+      "where": {
+        "field": "asset_type",
+        "in_list": "green_grey_types"
+      },
       "title": "asset_type",
-      "fields": { "status_gro": "Status", "project_na": "Project", "nyc_waters": "Waterbody", "outfall": "Outfall" },
-      "style": { "color": "#3d7a4a", "fill": 0.5, "weight": 1 },
-      "minZoom": 14,
-      "on": false
+      "fields": {
+        "_status": "Status",
+        "_built": "Constructed",
+        "project_na": "Project",
+        "nyc_waters": "Waterbody",
+        "outfall": "Outfall"
+      },
+      "values": {
+        "asset_type": {
+          "ROWB": "Right-of-way bioswale",
+          "ROWGS": "Right-of-way greenstrip",
+          "ROWRG": "Right-of-way rain garden",
+          "ROWSGS": "Right-of-way stormwater greenstreet",
+          "ROWEB": "Right-of-way enhanced bioretention"
+        }
+      },
+      "complete": {
+        "field": "status",
+        "starts_with": "Constructed",
+        "group_field": "status_gro"
+      },
+      "built_date": {
+        "fields": [
+          "constructed_date",
+          "constructe",
+          "constracte"
+        ],
+        "min_year": 2000
+      },
+      "style": {
+        "color": "#9aa892",
+        "border": "#56654f",
+        "shape": "square",
+        "radius": 3,
+        "fill": 0.7,
+        "weight": 1
+      },
+      "minZoom": 12,
+      "on": false,
+      "only": "complete"
     },
     {
-      "id": "gi_medians",
-      "group": "Green infrastructure",
-      "name": "Medians",
-      "files": ["NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json"],
-      "title": "project_na",
-      "fields": { "asset_type": "Type", "status_gro": "Status", "nyc_waters": "Waterbody", "outfall": "Outfall" },
-      "style": { "color": "#5f8f2e", "fill": 0.5, "weight": 1 },
-      "minZoom": 13,
-      "on": false
+      "id": "gi_pipeline",
+      "group": "Green Infrastructure (NYC)",
+      "name": "Pipeline Projects",
+      "files": [
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"
+      ],
+      "file_labels": {
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json": "Porous Pavement",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Medians)_*.json": "Median",
+        "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json": "Regulated Project"
+      },
+      "title": "asset_type",
+      "fields": {
+        "_status": "Status",
+        "project_na": "Project",
+        "nyc_waters": "Waterbody",
+        "outfall": "Outfall"
+      },
+      "values": {
+        "asset_type": {
+          "ROWB": "Right-of-way bioswale",
+          "ROWGS": "Right-of-way greenstrip",
+          "ROWRG": "Right-of-way rain garden",
+          "ROWSGS": "Right-of-way stormwater greenstreet",
+          "ROWEB": "Right-of-way enhanced bioretention"
+        }
+      },
+      "complete": {
+        "field": "status",
+        "starts_with": "Constructed",
+        "group_field": "status_gro"
+      },
+      "built_date": {
+        "fields": [
+          "constructed_date",
+          "constructe",
+          "constracte"
+        ],
+        "min_year": 2000
+      },
+      "style": {
+        "shape": "square",
+        "radius": 3,
+        "weight": 1.6,
+        "pipeline": true,
+        "borders": {
+          "Green-Grey Infrastructure": "#56654f",
+          "Vegetated Green Infrastructure": "#17602a"
+        }
+      },
+      "minZoom": 12,
+      "on": false,
+      "only": "pipeline",
+      "categories": {
+        "field": "asset_type",
+        "label": "Category",
+        "classes": [
+          {
+            "list": "green_grey_types",
+            "label": "Green-Grey Infrastructure",
+            "color": "#9aa892"
+          }
+        ],
+        "other": {
+          "label": "Vegetated Green Infrastructure",
+          "color": "#2b8a3e"
+        }
+      }
     },
     {
-      "id": "gi_regulated",
-      "group": "Green infrastructure",
-      "name": "Regulated projects",
-      "files": ["NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"],
-      "title": "project_na",
-      "fields": { "asset_type": "Type", "status_gro": "Status", "nyc_waters": "Waterbody", "outfall": "Outfall" },
-      "style": { "color": "#0f5c45", "fill": 0.45, "weight": 1 },
-      "minZoom": 13,
-      "on": false
+      "id": "dac_nj",
+      "group": "Disadvantaged Communities",
+      "name": "NJ Overburdened Communities",
+      "files": [
+        "disadvantaged_communities/NJ_Overburdened_Communities*.geojson"
+      ],
+      "where": [
+        {
+          "field": "OVERBURDENED_COMMUNITY_CRITERI",
+          "not_contains": "adjacent"
+        },
+        {
+          "any": [
+            {
+              "field": "COUNTY",
+              "in_list": "nj_counties"
+            },
+            {
+              "all": [
+                {
+                  "field": "COUNTY",
+                  "equals": "Passaic"
+                },
+                {
+                  "field": "NAME",
+                  "in_list": "nj_passaic_municipalities"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "title_text": "NJDEP Overburdened Community",
+      "subtitle_text": "Disadvantaged Communities",
+      "fields": {
+        "NAME": "Municipality",
+        "COUNTY": "County",
+        "TOTALPOP": "Total population",
+        "LOW_INCOME_PCT": "Percent low income",
+        "MINORITY_PCT": "Percent minority",
+        "PCTLINGUAGEISO": "Percent limited English households",
+        "OVERBURDENED_COMMUNITY_CRITERI": "Overburdened community criteria",
+        "GEOID": "Block group"
+      },
+      "format": {
+        "COUNTY": "title",
+        "TOTALPOP": "int",
+        "LOW_INCOME_PCT": "pct",
+        "MINORITY_PCT": "pct",
+        "PCTLINGUAGEISO": "pct"
+      },
+      "style": {
+        "color": "#000000",
+        "weight": 1,
+        "hatch": "#000000"
+      },
+      "on": false,
+      "simplify": 4e-05
+    },
+    {
+      "id": "dac_nys",
+      "group": "Disadvantaged Communities",
+      "name": "NYS Disadvantaged Communities",
+      "files": [
+        "disadvantaged_communities/NYS_Disadvantaged_Communities*.geojson"
+      ],
+      "where": [
+        {
+          "field": "dac_designation",
+          "equals": "Designated as DAC"
+        },
+        {
+          "field": "county",
+          "in": [
+            "Bronx",
+            "Kings",
+            "New York",
+            "Queens",
+            "Richmond"
+          ]
+        }
+      ],
+      "title_text": "NYS Disadvantaged Community",
+      "subtitle_text": "Disadvantaged Communities",
+      "fields": {
+        "county": "County",
+        "population_count": "Population",
+        "burden_score": "Burden score",
+        "burden_score_percentile": "Burden score percentile",
+        "vulnerability_score": "Vulnerability score",
+        "vulnerability_score_percentile": "Vulnerability score percentile",
+        "combined_score": "Combined score",
+        "percentile_rank_combined": "Combined statewide percentile rank",
+        "geoid": "Census tract"
+      },
+      "format": {
+        "county": "nyc_county",
+        "population_count": "int",
+        "burden_score": "dec1",
+        "burden_score_percentile": "ordinal",
+        "vulnerability_score": "dec1",
+        "vulnerability_score_percentile": "ordinal",
+        "combined_score": "dec1",
+        "percentile_rank_combined": "ordinal"
+      },
+      "style": {
+        "color": "#000000",
+        "weight": 1,
+        "hatch": "#000000"
+      },
+      "on": false,
+      "simplify": 4e-05
     }
-  ]
+  ],
+  "lists": {
+    "_note": "Green infrastructure asset types (the asset_type field), sorted into the two map layers. Anything in green_grey_types is drawn as Green-Grey Infrastructure; everything else, including types not listed anywhere, is drawn as Vegetated Green Infrastructure. vegetated_types only documents the choices: the build prints a note for any type in neither list. nj_counties and nj_passaic_municipalities set which New Jersey features are kept (all of these counties, plus these Passaic County municipalities, named as in NJDEP's files).",
+    "vegetated_types": [
+      "ROWB",
+      "ROWEB",
+      "ROWGS",
+      "ROWRG",
+      "ROWSGS",
+      "ROW Bioswale",
+      "Rain Garden",
+      "Green Roof",
+      "Rooftop Farm",
+      "Combined Blue/Green Roof",
+      "ROW Infiltration Basin with Grass Top",
+      "ROW Infiltration Basin with Combination of Concrete and Grass Top",
+      "Engineered Soil Tree Pit",
+      "Tree Planting Preservation",
+      "Stormwater Planter",
+      "Constructed Wetland",
+      "Constructed Wetlands",
+      "ROW Median",
+      "Impervious Area Reduction",
+      "Other area reduction technique",
+      "Multiple GI Components",
+      "Multiple GI Components Detention",
+      "Multiple Assets"
+    ],
+    "green_grey_types": [
+      "ROW Infiltration Basin with Concrete Top",
+      "Infiltration Basin with Concrete Top",
+      "Infiltration Basin",
+      "ROW Porous Concrete",
+      "ROW Porous Asphalt",
+      "ROW Permeable Pavement",
+      "Porous Concrete",
+      "Porous Asphalt",
+      "Permeable Pavers",
+      "Synthetic Turf Field Storage Layer",
+      "Blue Roof",
+      "Subsurface Storage",
+      "Subsurface Detention System",
+      "Subsurface Pipe",
+      "Subsurface Pipe/Broken Stone",
+      "Detention System",
+      "Detention System (Connected to Sewer)",
+      "Drywell",
+      "Gravel Bed",
+      "Cistern",
+      "Rainwater Harvesting",
+      "Stormwater Gallery",
+      "Media Filter",
+      "ROW Median Non-Vegetated"
+    ],
+    "nj_counties": [
+      "Hudson",
+      "Bergen",
+      "Essex",
+      "Union",
+      "Middlesex",
+      "Somerset"
+    ],
+    "nj_passaic_municipalities": [
+      "Wayne Township",
+      "North Haledon Borough",
+      "Hawthorne Borough",
+      "Prospect Park Borough",
+      "Haledon Borough",
+      "Paterson City",
+      "Totowa Borough",
+      "Woodland Park Borough",
+      "Little Falls Township",
+      "Clifton City",
+      "Passaic City"
+    ]
+  }
 }
