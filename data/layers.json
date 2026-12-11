@@ -456,7 +456,7 @@
       "id": "flood_fema",
       "group": "Flooding",
       "name": "FEMA 100-Year Flood Zone",
-      "_note": "NYC: FEMA's 2015 preliminary map (from NYC DCP). New Jersey: Rutgers' statewide FEMA 1% composite (preliminary maps where they exist, FEMA's effective maps elsewhere), kept to the portal's counties by FEMA county map ID (DFIRM_ID: Hudson 34017C, Bergen 34003C, Essex 34013C, Union 34039C, Middlesex 34023C, Somerset 34035C, Passaic 34031C). The file has no town names, so zones in the Passaic County towns the portal leaves out are dropped using the town shapes in the inland +3 ft file.",
+      "_note": "NYC: FEMA's 2015 preliminary map (from NYC DCP). New Jersey: Rutgers' statewide FEMA 1% composite (preliminary maps where they exist, FEMA's effective maps elsewhere), kept to the portal's counties by FEMA county map ID (DFIRM_ID: Hudson 34017C, Bergen 34003C, Essex 34013C, Union 34039C, Middlesex 34023C, Somerset 34035C, Passaic 34031C), or, for preliminary-map shapes, which mostly have no DFIRM_ID, by the county named in MERGE_SRC. The file has no town names, so zones in the Passaic County towns the portal leaves out are dropped using the town shapes in the inland +3 ft file.",
       "sources": [
         {
           "files": [
@@ -480,15 +480,43 @@
           ],
           "where": [
             {
-              "field": "DFIRM_ID",
-              "in": [
-                "34017C",
-                "34003C",
-                "34013C",
-                "34039C",
-                "34023C",
-                "34035C",
-                "34031C"
+              "any": [
+                {
+                  "field": "DFIRM_ID",
+                  "in": [
+                    "34017C",
+                    "34003C",
+                    "34013C",
+                    "34039C",
+                    "34023C",
+                    "34035C",
+                    "34031C"
+                  ]
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Hudson_PFIRM"
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Bergen_PFIRM"
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Essex_PFIRM"
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Union_PFIRM"
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Middlesex_PFIRM"
+                },
+                {
+                  "field": "MERGE_SRC",
+                  "contains": "Somerset_PFIRM"
+                }
               ]
             },
             {
@@ -515,7 +543,8 @@
                 "not_in_list": "nj_passaic_municipalities"
               }
             ]
-          }
+          },
+          "_note": "Rutgers left DFIRM_ID blank on most preliminary-map shapes, so those are kept by the county named in MERGE_SRC (e.g. \"Hudson_PFIRM_s_fld_haz_ar_Edit\"); effective-map shapes by DFIRM_ID."
         }
       ],
       "interactive": false,

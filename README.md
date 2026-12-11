@@ -260,7 +260,9 @@ and status, and linking to the Flooding table on the Data Disclosures & Sources 
   two depth classes. There's no New Jersey equivalent.
 - **FEMA 100-Year Flood Zone.** NYC: FEMA's 2015 preliminary map (from NYC DCP). New Jersey: Rutgers'
   statewide FEMA 1% composite (FEMA's preliminary maps where they exist, its effective maps elsewhere),
-  kept to the portal's counties by FEMA county map ID (`DFIRM_ID`). That file has no town names, so
+  kept to the portal's counties by FEMA county map ID (`DFIRM_ID`). Rutgers left `DFIRM_ID` blank on
+  most preliminary-map shapes, so those are kept by the county named in `MERGE_SRC` instead (e.g.
+  `Hudson_PFIRM_s_fld_haz_ar_Edit`). That file has no town names, so
   zones in the five Passaic County towns the portal leaves out are dropped by location, using the town
   shapes in the inland +3 ft file (`drop_inside` in `layers.json`).
 - **Future 100-Year Flood Zone (climate-adjusted).** NYC DCP's 2080s 1% floodplain (NPCC4, about
@@ -323,7 +325,7 @@ put in the wrong folder, the script still finds it (it searches the other folder
 colors, and the zoom level it appears at. On each run the script reads those files and writes small
 web-ready copies to `layers/` on the site, keeping only the listed fields, rounding coordinates to
 about 1 m and simplifying outlines. Not counting the flood maps, the ~165 MB of raw downloads become about 6.4 MB
-(about 1.3 MB compressed, which is how browsers download them); the flood maps add about 13 MB (2.8 MB
+(about 1.3 MB compressed, which is how browsers download them); the flood maps add about 15 MB (3.5 MB
 compressed), downloaded only when a flood layer is checked.
 
 **Updating a dataset.** Replace the file in its `data/` folder with the new download. File names in
