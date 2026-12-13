@@ -1868,7 +1868,11 @@ def _info_html(lines) -> str:
     """layers.json "info" (a list of lines) -> HTML for the map's "i" box. A line starting with "- "
     is a bullet; **text** is bold. Everything else is escaped, so plain text is safe to write."""
     out, items = [], []
-    bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))
+    def bold(t):
+        t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))
+        # [link text](https://...) becomes a link that opens in a new tab
+        return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+                      r'<a href="\2" target="_blank" rel="noopener">\1</a>', t)
     for line in ([lines] if isinstance(lines, str) else lines or []):
         if line.startswith("- "):
             items.append(f"<li>{bold(line[2:])}</li>")

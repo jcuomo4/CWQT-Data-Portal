@@ -444,10 +444,9 @@
       "simplify": 5e-05,
       "on": false,
       "info": [
-        "Where a moderate rainstorm (2.13 inches of rain per hour, about a 1-in-10 chance in any year) is expected to leave standing water in New York City, at today's sea level.",
+        "This layer shows where a moderate rainstorm is expected to leave standing water in New York City. Here, moderate means 2.13 inches of rain per hour. There's about a 10% chance of this type of storm affecting any one location in the city in a given year.",
         "Lighter shading: 4 inches to 1 foot deep. Darker shading: 1 foot or deeper. Only areas of a quarter acre or more are shown.",
-        "Modeled by NYC DEP and the Mayor's Office of Climate & Environmental Justice (NYC Stormwater Flood Maps, 2021; data updated December 2024). This is a model, not a forecast of any single storm, and not an insurance map.",
-        "No comparable map exists for the New Jersey part of the portal."
+        "Modeled by NYC DEP and the Mayor's Office of Climate & Environmental Justice. This is a model, not a forecast of any single storm, and not an insurance map. Equivalent data for New Jersey is not available."
       ],
       "info_link": "data-sources.html#flooding",
       "min_area": 400
@@ -557,12 +556,9 @@
       "simplify": 6e-05,
       "on": false,
       "info": [
-        "Areas with a 1% chance of flooding in any year (the \"100-year flood\") from coastal storm surge or rivers, based on FEMA flood maps. These are not the maps currently used for flood insurance.",
+        "This layer shows areas with a 1% chance of flooding in a given year (the \"100-year flood\") from coastal storm surge or rivers, based on FEMA flood maps. It does not account for projected sea level rise or rainfall flooding away from open waters. The layer shown here is more updated than the map currently used for the National Flood Insurance Program. Here are the specific maps used:",
         "- **New York City:** FEMA's preliminary map (issued 2013, revised 2015). The city's building code uses the stricter of this map and the 2007 insurance map until FEMA issues new maps.",
-        "- **New Jersey:** FEMA's preliminary maps where they exist: Hudson and Middlesex (2015), Union (2015–2016), Bergen and Essex (2017, coastal and lower-river areas), part of Somerset (2021). Everywhere else, including Passaic, FEMA's current official maps (dates vary by county, 2006–2020). Compiled statewide by Rutgers University from FEMA data as of March 2025.",
-        "- Preliminary maps have not been finalized and may still change.",
-        "- Does not account for sea level rise or for rainfall flooding away from rivers. 500-year zones are not shown.",
-        "Sources: FEMA; NYC Department of City Planning; Rutgers University."
+        "- **New Jersey:** A composite map developed by Rutgers University in March 2025. FEMA's preliminary maps are shown where they exist: Hudson and Middlesex (2015), Union (2015-2016), Bergen and Essex (2017, coastal and lower-river areas), and part of Somerset Counties (2021). Everywhere else, FEMA's current official maps are used (dates vary by county, 2006-2020)."
       ],
       "info_link": "data-sources.html#flooding",
       "min_area": 400
@@ -571,7 +567,7 @@
       "id": "flood_future",
       "group": "Flooding",
       "name": "Future 100-Year Flood Zone (climate-adjusted)",
-      "_note": "Three files drawn as one layer: NYC DCP's 2080s 1% floodplain, NJDEP's Tidal Climate Adjusted Flood Elevation (CAFE, FEMA + 4 ft; open water left out) and Rutgers' NJ Inland Design Flood Elevation (FEMA + 3 ft). Drawn under the FEMA layer in a darker blue, so the extra area shows.",
+      "_note": "Three files drawn as one layer: NYC DCP's 2080s 1% floodplain, NJDEP's Tidal Climate Adjusted Flood Elevation (CAFE, FEMA + 4 ft) and Rutgers' NJ Inland Design Flood Elevation (FEMA + 3 ft). Drawn under the FEMA layer in a darker blue, so the extra area shows.",
       "sources": [
         {
           "files": [
@@ -631,11 +627,10 @@
       "simplify": 6e-05,
       "on": false,
       "info": [
-        "Areas expected to flood in a 100-year storm once future conditions are added. The adjustment differs by area:",
-        "- **New York City:** about 3.75 feet (45 inches) of sea level rise, the high-end estimate for the 2080s (NPCC4), added to FEMA's 2015 preliminary flood heights. NYC Department of City Planning, 2026. For planning only; not regulatory.",
-        "- **New Jersey coast and tidal rivers:** FEMA flood height + 4 feet (NJDEP's Tidal Climate Adjusted Flood Elevation, based on projected sea level rise by 2100). Adopted January 2026; the rules are under NJDEP review, with older rules still allowed through July 2027.",
-        "- **New Jersey inland rivers:** FEMA flood height + 3 feet, Rutgers University's estimate of the design flood level in NJDEP's 2023 Inland Flood Protection Rule (prepared with NJDEP; shown in NJDEP's Flood Indicator Tool). For planning only; the legal line is set site by site.",
-        "- NYC river floodplains (for example the Bronx River) have no future version."
+        "This layer, based on FEMA maps, shows areas expected to flood in a 100-year storm once future conditions are accounted for. The adjustment differs by area:",
+        "- **New York City:** about 3.75 feet (45 inches) of sea level rise is added to FEMA's 2015 preliminary flood heights, based on the high-end estimate for the 2080s ([NPCC4](https://climateassessment.nyc/)). This is for planning only, and has no regulatory application. NYC river floodplains (for example, the Bronx River north of the 182nd Street Dam) have no future version.",
+        "- **New Jersey coast and tidal rivers:** 4 feet of sea level rise is added to FEMA's preliminary flood heights, from NJDEP's Tidal Climate-Adjusted Flood Elevation (CAFE) standards, based on projected sea level rise by 2100. These standards were adopted in January 2026 as part of the [NJ PACT REAL rules](https://dep.nj.gov/njreal/) governing coastal floodplain development, and are set to take effect in July 2027.",
+        "- **New Jersey inland rivers:** 3 feet is added to the Rutgers University composite FEMA maps shown in the current 100-year flood zone layer. Prepared with NJDEP, this represents the [Inland Flood Protection Rule](https://dep.nj.gov/inland-flood-protection-rule/), which took effect in 2023."
       ],
       "info_link": "data-sources.html#flooding",
       "min_area": 400
