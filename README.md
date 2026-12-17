@@ -177,19 +177,23 @@ script. Keep them where you want those values to appear.
   SWIM logo. The charts page ends with the SWIM emblem.
 - Site popups: the title and place, the current category, the geometric mean and most recent result,
   a small chart of every season's geomean (points colored good / advisory / poor), then
-  "See full time series" (the site's PDF) and "See raw data" (the site's results sheet).
+  "See time series & rainfall" (the site's PDF) and "See raw data" (the site's results sheet).
 - The charts page has "Back to the map" and "Provide Feedback" (emails contact@swimmablenyc.org)
   buttons at the top, and its footer links to this repository. Text in the white boxes on the charts
   and Data Disclosures & Sources pages fills the box's width.
 - Charts page order: (1) water quality over time, (2) recent water quality by waterbody,
   (3) rainfall, (4) recovery after rain, (5) green infrastructure installations, (6) the latest 30
-  days by waterbody, (7) every site, every season, (8) each site's full time series.
+  days by waterbody, (7) every site, every season, (8) each site's time series and rainfall.
 - The green infrastructure chart uses the same files, categories and finished/pipeline rule as the
   map (the `gi_vegetated` entry and the lists in `data/layers.json`); its colors and settings are the
   `GI_…` values in the CONFIGURATION section of `cwqt_visualize.py`. Its footer names the DEP download
   date (read from the file names) instead of the CWQT "Data through" date.
-- Each site's PDF has two pages: (1) its seasonal geomean by year, colored by category, for a quick
-  read; (2) every sample, with the rolling 30-day geomean.
+- Each site's PDF has three pages: (1) its seasonal geomean by year, colored by category, for a quick
+  read; (2) rainfall: chart 3 for that site alone (geomean and share over the limit by rainfall range,
+  with all sites for comparison); (3) every sample, by season. A rainfall range is drawn only with at
+  least 5 samples (hollow below 10). A site needs 3 such ranges for this chart; otherwise page 2 shows
+  dry vs wet weather (at least 5 of each), and otherwise a note that there are too few samples. The
+  thresholds are `SITE_RAIN_…` next to `RAIN_EDGES` in `cwqt_visualize.py`.
 
 ---
 
@@ -215,7 +219,8 @@ Besides the CWQT sites, the map's Layers menu offers the datasets in `data/`:
 The green infrastructure layers appear at the same zoom as the streams overlay. Each layer except Active Labs is off
 until someone checks it, and is only downloaded then. Hovering over a lab shows its name; clicking
 any feature shows its details (for labs, the `address` if it's filled in, then one row per contact,
-from `lab_contacts`, which is written as `Lab Manager: Name; Lab Tech: Name`). The flood layers can't
+from `lab_contacts`, which is written as `Lab Manager: Name; Lab Tech: Name`, then a globe icon and
+"Website" link from `website`, if there is one). The flood layers can't
 be clicked (so outfalls, sites and other features under them still can); each has an "i" button next
 to its checkbox instead, which opens a box explaining the layer. Each point layer is drawn as one picture rather than one
 marker per point, and only what's on screen is drawn, so even the 17,000 green infrastructure
@@ -368,7 +373,7 @@ Options:
 | `--window-end YYYY-MM-DD` | End date of the 30-day window (default: latest sample). |
 | `--average-splits` | Average lab/field splits recorded in Notes with the main result (off by default; see `AVERAGE_SPLITS`). |
 | `--ignore-splits` | Use only the main result, even if `AVERAGE_SPLITS` is `True`. |
-| `--site-pngs` | Also save each site's two charts as PNGs (`…_geomean.png` and `…_samples.png`). |
+| `--site-pngs` | Also save each site's three charts as PNGs (`…_geomean.png`, `…_samples.png` and `…_rainfall.png`). |
 | `--no-map` | Skip the web pages (map, charts and data sources pages). |
 
 Outputs go to `cwqt_outputs/` (or the `--out` folder). Open `index.html` there in a browser to
@@ -386,9 +391,11 @@ Found in November 2026 in the `data/` files:
 - `CWQT_Sites_GoogleMyMap.csv` has no `results_sheet_url` for sites 6 and 157–160, so those sites have
   no "See raw data" link yet. It also lists site IDs 3, 4 and 11, which aren't on the map, and 17 site
   names that differ from the master sheet (harmless: links are matched by ID).
-- `CWQT_Partner_Labs.geojson` has 4 labs with no `lab_contacts` (their popups say "No lab contacts
-  listed"), including Solar One (added December 2026). Only Bronx River Alliance and Solar One have an
-  `address` so far; the others' popups leave the Address row out until it's filled in.
+- `CWQT_Partner_Labs.geojson` has 2 labs with no `lab_contacts` (their popups say "No lab contacts
+  listed"): Manhattan College and Urban Assembly NY Harbor School, both historic. Only Bronx River
+  Alliance and Solar One have an `address` so far; the others' popups leave the Address row out until
+  it's filled in. Each active lab has a `website` (shown as a globe icon and "Website" link in its popup);
+  historic labs have none yet.
 - Battery High Tide: five dates have times that don't fit the 12.4-hour tide cycle (four look like
   low-tide times): 2023-08-31, 2026-07-16, 2026-07-23, 2026-07-30 and 2026-08-06.
 - DEP green infrastructure (November 3, 2026 download). These come from DEP, so they can't be fixed

@@ -97,7 +97,7 @@
       <li><a href="#gi">Green infrastructure installations</a></li>
       <li><a href="#latest">Water quality over the latest 30 days</a></li>
       <li><a href="#heatmap">Every site, every season</a></li>
-      <li><a href="#sites">Full time series for each site</a></li>
+      <li><a href="#sites">Time series and rainfall for each site</a></li>
     </ol>
   </section>
 
@@ -172,10 +172,12 @@
   </section>
 
   <section class="card sites" id="sites">
-    <h3>8. Full time series for each site</h3>
-    <p>Each site's PDF has two pages. Page 1 shows the site's geometric mean season by season, colored
-      good, advisory or poor. Page 2 shows every regular-season sample, with dry- and wet-weather samples
-      marked. Choose a site below, or download
+    <h3>8. Time series and rainfall for each site</h3>
+    <p>Each site's PDF has three pages. Page 1 shows the site's geometric mean season by season, colored
+      good, advisory or poor. Page 2 is chart 3 for that site alone: bacteria levels by rainfall range, compared with all
+      sites. Where a site has too few samples in the rainfall ranges, it shows dry versus wet weather
+      instead, or a note if even that is too thin. Page 3 shows every regular-season sample, with dry- and
+      wet-weather samples marked. Choose a site below, or download
       <a href="site_timeseries.pdf" target="_blank" rel="noopener">all sites in one PDF</a>.</p>
     {{SITE_LIST}}
   </section>

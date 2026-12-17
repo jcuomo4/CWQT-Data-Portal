@@ -17,6 +17,7 @@
     "style.icon: draw an icon instead of a dot (\"flask\"); style.size is its height in pixels.",
     "subtitle: property shown under the popup title. contacts: a property written like",
     "  'Lab Manager: Anna Weiss; Lab Tech: Reese LeVea', shown as one row per person.",
+    "website: a property holding a web address; the popup ends with a globe icon and a \"Website\" link (the labs use this).",
     "hover: true shows the popup title when the mouse is over a feature.",
     "where can also use \"in_list\" / \"not_in_list\" with the name of a list under \"lists\" at the bottom",
     "  of this file (the green infrastructure layers use this to sort asset types).",
@@ -76,6 +77,7 @@
       "title": "name",
       "subtitle": "status",
       "contacts": "lab_contacts",
+      "website": "website",
       "fields": {
         "address": "Address"
       },
@@ -101,6 +103,7 @@
       "title": "name",
       "subtitle": "status",
       "contacts": "lab_contacts",
+      "website": "website",
       "fields": {
         "address": "Address"
       },

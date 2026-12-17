@@ -238,6 +238,9 @@
   // Small SVG versions for the legend and popups
   const dropSvg = (fill, { stroke = "#fff", dash = false, op = 1, w = 11 } = {}) =>
     `<svg class="sw" width="${w}" height="${(w * 18.5 / 13).toFixed(1)}" viewBox="-6.5 -12 13 18.5" aria-hidden="true"><path d="M0 -11 L4.763 -2.75 A5.5 5.5 0 1 1 -4.763 -2.75 Z" fill="${fill}" fill-opacity="${op}" stroke="${stroke}" stroke-width="1.5"${dash ? ' stroke-dasharray="2.2 1.6"' : ""}/></svg>`;
+  // Globe icon for the "Website" link in lab popups (drawn in the link's own color)
+  const globeSvg = (w = 13) =>
+    `<svg class="sw" width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.4"/><ellipse cx="8" cy="8" rx="2.8" ry="6.4"/><path d="M1.8 8h12.4M2.7 4.6h10.6M2.7 11.4h10.6"/></svg>`;
   const squareSvg = (fill, border, { dash = false, op = 1 } = {}) =>
     `<svg class="sw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="${fill}" fill-opacity="${op}" stroke="${border}" stroke-width="1.5"${dash ? ' stroke-dasharray="2 1.5"' : ""}/></svg>`;
   // Pipeline (not yet built) key: hatched square with a dashed outline
@@ -292,7 +295,7 @@
     else if (cls) critRow = `<tr><td>${agency} class</td><td>${esc(cls)}</td></tr>`;
     const wetdry = (nd || nw) ? `<tr><td>Geomean, dry / wet weather</td><td>${fmt(gmd)} (n=${nd}) / ${fmt(gmw)} (n=${nw})</td></tr>` : "";
     const few = n < C.minN ? `<div class="muted" style="margin-top:4px">Only ${n} sample${n !== 1 ? "s" : ""}; a geomean needs ≥${C.minN} to compare with standards.</div>` : "";
-    const pdf = D.pdfs[id] ? `<a class="ts-link" href="${esc(D.pdfs[id])}" target="_blank" rel="noopener">See full time series →</a>` : "";
+    const pdf = D.pdfs[id] ? `<a class="ts-link" href="${esc(D.pdfs[id])}" target="_blank" rel="noopener">See time series &amp; rainfall →</a>` : "";
     const raw = D.raw && D.raw[id] ? `<a class="ts-link" href="${esc(D.raw[id])}" target="_blank" rel="noopener">See raw data →</a>` : "";
     return `<div class="pop">
       <div class="name">${esc(title)}</div>
@@ -481,8 +484,12 @@
       rows += c.length ? c.map(([role, who]) => `<tr><td>${esc(role)}</td><td>${esc(who)}</td></tr>`).join("")
                        : `<tr><td colspan="2" class="muted">No lab contacts listed</td></tr>`;
     }
+    // Layers with "website" in layers.json (the partner labs) start with a globe icon and a "Website" link
+    const url = meta.website ? String(p[meta.website] || "").trim() : "";
+    const site = /^https?:\/\//i.test(url)
+      ? `<div class="pop-links" style="margin:0 0 6px"><a class="ts-link" href="${esc(url)}" target="_blank" rel="noopener">${globeSvg()}Website</a></div>` : "";
     return `<div class="pop"><div class="name">${esc(featureTitle(meta, p))}</div>
-      ${sub ? `<div class="muted" style="margin-bottom:6px">${esc(sub)}</div>` : ""}<table>${rows}</table></div>`;
+      ${sub ? `<div class="muted" style="margin-bottom:6px">${esc(sub)}</div>` : ""}${site}<table>${rows}</table></div>`;
   }
   // Icons for layers with style.icon (drawn as small images, not dots)
   const ICONS = {

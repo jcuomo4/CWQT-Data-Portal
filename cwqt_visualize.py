@@ -34,9 +34,9 @@ Outputs (written to ./cwqt_outputs by default)
                                      and the most common types (from the DEP files in data/)
   6_latest_30_days_by_waterbody.png  Latest 30-day geomean by waterbody, one dot per site
   7_site_by_season_heatmap.png       Every site x every season, colored by seasonal geomean
-  site_timeseries.pdf                Every site, two pages each: (1) seasonal geomean by year,
-                                     (2) every regular-season sample, by season
-  sites/site-NNN.pdf                 The same two pages for each site on its own (linked from the map)
+  site_timeseries.pdf                Every site, three pages each: (1) seasonal geomean by year,
+                                     (2) rainfall, (3) every regular-season sample, by season
+  sites/site-NNN.pdf                 The same three pages for each site on its own (linked from the map)
   tables/*.csv                       The numbers behind every chart (open in Sheets/Excel)
   data_quality_report.txt            Things in the workbook worth fixing
 
@@ -180,6 +180,9 @@ SITE_GROUP_OVERRIDES = {2: "Creeks, canals & basins",    # Wallabout Channel
                         99: "Creeks, canals & basins"}   # Gerritsen Creek
 GROUP_COLORS = {"Major rivers & harbor": "#0d4ab2", "Creeks, canals & basins": "#eb6834",
                 "Bays & coves": "#2f9e8f"}               # checked for color-blind separation
+
+# Order of the key on the "recovery after rain" chart (matches the order of the lines, top to bottom)
+RECOVERY_LEGEND_ORDER = ["Creeks, canals & basins", "Bays & coves", "Major rivers & harbor"]
 
 # Green infrastructure chart. It reads the files, status rule and construction dates of this map
 # layer in data/layers.json, and sorts asset types with the green-grey list there (everything
@@ -720,7 +723,7 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     _r(agg).to_csv(tables / "program_trend_by_season.csv")
 
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(11, 8.6), sharex=True,
-                                 gridspec_kw={"height_ratios": [1.15, 1], "hspace": 0.36})
+                                 gridspec_kw={"height_ratios": [1.15, 1], "hspace": 0.62})
     x = agg.index.values
     _mpn_axis(a1)
     a1.set_ylim(MPN_FLOOR, 2000)
@@ -741,13 +744,22 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     series = [("pct_over_all", "All samples", MUTED, 1.8),
               ("pct_over_dry", f"Dry weather (<{WET_WEATHER_INCHES}\" rain)", SERIES, 2),
               ("pct_over_wet", f"Wet weather (≥{WET_WEATHER_INCHES}\" rain)", SERIES_2, 2)]
+    ends = []
     for col, lab, c, lw in series:
         v = agg[col].dropna()
         a2.plot(v.index, v.values, color=c, lw=lw, marker="o", ms=4.5, mec=SURFACE, mew=1.2,
                 label=lab, zorder=3)
         if len(v):
-            a2.annotate(f"{v.iloc[-1]:.0f}%", (v.index[-1], v.iloc[-1]), xytext=(7, 0),
-                        textcoords="offset points", va="center", fontsize=8.5, color=INK_2)
+            ends.append((v.index[-1], v.iloc[-1]))
+    # End-of-line labels, top to bottom; when two would touch, the lower one moves down
+    # (it stays beside its own line, which is easy to follow at this distance).
+    LABEL_GAP = 5.5       # minimum spacing in % points (the axis runs 0-100)
+    prev = None
+    for xi, yi in sorted(ends, key=lambda e: -e[1]):
+        ly = yi if prev is None else min(yi, prev - LABEL_GAP)
+        a2.annotate(f"{yi:.0f}%", (xi, ly), xytext=(7, 0), textcoords="offset points",
+                    va="center", fontsize=8.5, color=INK_2)
+        prev = ly
     a2.set_ylim(0, 100)
     a2.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
     a2.set_ylabel(f"Samples over {SINGLE_SAMPLE_LIMIT} MPN")
@@ -759,10 +771,13 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
         rain_txt += f" No rainfall entered yet for {', '.join(map(str, no_rain))}."
     _subtitle(a2, rain_txt)
     a2.legend(loc="upper left", ncols=3, fontsize=8.5, handlelength=1.6)
-    a2.set_xticks(x)
-    a2.set_xticklabels([f"{y}\n{int(agg.loc[y, 'n_sites'])}" for y in x], fontsize=8.5)
-    a2.set_xlabel("Season  (number underneath = sites with a seasonal geomean)", fontsize=8.5)
-    a2.grid(axis="x", visible=False)
+    xlabels = [f"{y}\n{int(agg.loc[y, 'n_sites'])}" for y in x]
+    for ax_ in (a1, a2):           # both panels get the season labels (sharex hides the top panel's)
+        ax_.set_xticks(x)
+        ax_.set_xticklabels(xlabels, fontsize=8.5)
+        ax_.tick_params(axis="x", labelbottom=True)
+        ax_.set_xlabel("Season  (number underneath = sites with a seasonal geomean)", fontsize=8.5)
+        ax_.grid(axis="x", visible=False)
     _brand_footer(fig)
     fig.savefig(out)
     plt.close(fig)
@@ -851,6 +866,14 @@ def chart_site_heatmap(site_year, sites, out: Path, tables: Path):
 
 RAIN_EDGES = [0, 0.005, 0.25, 0.5, 1.0, np.inf]   # inches; bins include the left edge
 RAIN_LABELS = ["None\n(0 or trace)", "0.01–0.24\"", "0.25–0.49\"", "0.50–0.99\"", "1\" or more"]
+
+# Per-site rainfall page (page 2 of each site's PDF). A rainfall range gets a point only with at least
+# SITE_RAIN_MIN_N samples (drawn hollow below SITE_RAIN_SOLID_N); a site needs SITE_RAIN_MIN_BINS such
+# ranges for the five-range chart. Otherwise it falls back to dry vs wet weather (at least
+# SITE_RAIN_MIN_N of each), and otherwise the page just says there are too few samples.
+SITE_RAIN_MIN_N = 5
+SITE_RAIN_SOLID_N = 10
+SITE_RAIN_MIN_BINS = 3
 
 
 def chart_rainfall(season, out: Path, tables: Path):
@@ -996,7 +1019,11 @@ def chart_rain_recovery(season, out: Path, tables: Path):
     ax.set_ylabel("Geometric mean\n(MPN / 100 ml, log scale)")
     ax.set_title("How long after rain does water quality recover?", pad=28)
     _subtitle(ax, "Regular-season samples. “Same day” rain may have fallen after the sample was taken.")
-    ax.legend(loc="upper right", fontsize=8)
+    # Key in the same top-to-bottom order as the lines sit in the chart
+    handles, labels_ = ax.get_legend_handles_labels()
+    by_label = dict(zip(labels_, handles))
+    order = [g for g in RECOVERY_LEGEND_ORDER if g in by_label] + [g for g in by_label if g not in RECOVERY_LEGEND_ORDER]
+    ax.legend([by_label[g] for g in order], order, loc="upper right", fontsize=8)
     _brand_footer(fig)
     fig.savefig(out)
     plt.close(fig)
@@ -1269,10 +1296,139 @@ def site_geomean_chart(g, srow, heading: str, place: str):
     return fig
 
 
+def _rain_groups(g: pd.DataFrame, mode: str) -> pd.DataFrame:
+    """Samples (with rainfall) grouped by rainfall range ("bins") or by dry / wet weather ("wetdry")."""
+    if mode == "bins":
+        lab = pd.cut(g.rain_in, RAIN_EDGES, right=False, labels=RAIN_LABELS)
+        order = RAIN_LABELS
+    else:
+        lab = pd.Series(np.where(g.wet == 1, "wet", "dry"), index=g.index)
+        order = ["dry", "wet"]
+    rows = []
+    for i, k in enumerate(order):
+        m = (lab == k).values
+        v = g.mpn[m]
+        rows.append({"i": i, "label": k, "n": int(m.sum()),
+                     "geomean": geomean(v) if m.sum() else np.nan,
+                     "q25": v.quantile(0.25) if m.sum() else np.nan,
+                     "q75": v.quantile(0.75) if m.sum() else np.nan,
+                     "pct_over": 100 * (v > SINGLE_SAMPLE_LIMIT).mean() if m.sum() else np.nan})
+    return pd.DataFrame(rows)
+
+
+def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame):
+    """Page 2 of each site's PDF: how this site's bacteria levels change with rainfall, like chart 3
+    but for one site. `program` is the all-sites table of the same ranges (for comparison).
+    Falls back to dry vs wet weather when the five rainfall ranges are too thin, and to a plain
+    notice when even that is."""
+    d = g.dropna(subset=["rain_in"])
+    n_rain, n_all = len(d), len(g)
+    bins = _rain_groups(d, "bins")
+    ok_bins = int((bins.n >= SITE_RAIN_MIN_N).sum())
+    wd = _rain_groups(d.dropna(subset=["wet"]), "wetdry")
+    if ok_bins >= SITE_RAIN_MIN_BINS:
+        mode, t = "bins", bins
+        xl = [f"{l}\nn={n}" for l, n in zip(RAIN_LABELS, t.n)]
+        xtitle = f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before"
+        ref = program
+    elif (wd.n >= SITE_RAIN_MIN_N).all():
+        mode, t = "wetdry", wd
+        names = [f"Dry weather\n(<{WET_WEATHER_INCHES}\" rain)", f"Wet weather\n(≥{WET_WEATHER_INCHES}\" rain)"]
+        xl = [f"{l}\nn={n}" for l, n in zip(names, t.n)]
+        xtitle = f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before"
+        ref = None
+    else:
+        mode = "none"
+
+    if mode == "none":
+        fig, ax = plt.subplots(figsize=(11, 4.8))
+        ax.axis("off")
+        ax.set_title(f"{heading}: rainfall and water quality", pad=28, loc="left")
+        ax.text(0, 0.62, "Not enough samples at this site to show a rainfall effect.", fontsize=12,
+                color=INK, transform=ax.transAxes, fontweight="semibold")
+        if n_rain == 0:
+            why = "No rainfall has been entered for this site's samples yet."
+        else:
+            why = (f"This site has {n_all:,} regular-season samples, {n_rain:,} with rainfall data. The chart needs at least "
+                   f"{SITE_RAIN_MIN_N} samples in each of {SITE_RAIN_MIN_BINS} rainfall ranges, or "
+                   f"{SITE_RAIN_MIN_N} each in dry and wet weather.")
+        ax.text(0, 0.50, why, fontsize=9.5, color=INK_2, transform=ax.transAxes, va="top", wrap=True)
+        ax.text(0, 0.30, "Chart 3 on the charts page shows the same comparison for all sites together.",
+                fontsize=9.5, color=INK_2, transform=ax.transAxes, va="top")
+        ax.annotate(f"{place} · Site ID {srow.site_id}", xy=(0, 1), xycoords="axes fraction",
+                    xytext=(0, 6), textcoords="offset points", fontsize=9, color=INK_2, va="bottom")
+        _brand_footer(fig, logo_height_in=0.32)
+        return fig
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.8), gridspec_kw={"wspace": 0.42})
+    x = t.i.values.astype(float)
+    shown = (t.n >= SITE_RAIN_MIN_N).values
+    solid = (t.n >= SITE_RAIN_SOLID_N).values
+    _mpn_axis(a1)
+    a1.set_ylim(MPN_FLOOR, MPN_CEIL if d.mpn.max() > 3000 else 5000)
+    a1.set_xlim(-0.5, len(t) - 0.5)
+    _quality_bands(a1)
+    # every sample, lightly, so the spread is visible
+    rng = np.random.default_rng(int(srow.site_id))
+    key = pd.cut(d.rain_in, RAIN_EDGES, right=False, labels=range(len(RAIN_LABELS))).astype(float) \
+        if mode == "bins" else (d.wet == 1).astype(float)
+    a1.scatter(key + rng.uniform(-0.17, 0.17, len(d)), d.mpn, s=11, color=SERIES, alpha=0.22, lw=0, zorder=2)
+    if ref is not None:
+        a1.plot(ref.i, ref.geomean, ls="", marker="D", ms=6, mfc="none", mec=INK_2, mew=1.2, zorder=3,
+                label="All sites (geomean)")
+    a1.vlines(x[shown], t.q25[shown], t.q75[shown], color=SERIES, lw=2.5, alpha=0.4, zorder=4, capstyle="round")
+    a1.plot(x[shown & solid], t.geomean[shown & solid], ls="", marker="o", ms=8, color=SERIES,
+            mec=SURFACE, mew=2, zorder=5, label="This site (geomean)")
+    hollow = shown & ~solid
+    if hollow.any():
+        a1.plot(x[hollow], t.geomean[hollow], ls="", marker="o", ms=8, mfc=SURFACE, mec=SERIES, mew=1.8,
+                zorder=5, label=f"This site, {SITE_RAIN_MIN_N}–{SITE_RAIN_SOLID_N - 1} samples")
+    for xi, gm in zip(x[shown], t.geomean[shown]):
+        a1.annotate(f"{gm:,.0f}", (xi, gm), xytext=(10, 0), textcoords="offset points", va="center",
+                    fontsize=8.5, color=INK, bbox=dict(boxstyle="square,pad=0.15", fc=SURFACE, ec="none", alpha=0.8))
+    for xi, n in zip(x[~shown], t.n[~shown]):
+        a1.text(xi, 12, f"only {n}\nsample{'s' if n != 1 else ''}", ha="center", va="bottom", fontsize=7.8, color=MUTED)
+    a1.set_xticks(x)
+    a1.set_xticklabels(xl, fontsize=8)
+    a1.grid(axis="x", visible=False)
+    a1.set_ylabel("MPN / 100 ml (log scale)")
+    a1.set_xlabel(xtitle, fontsize=8.5)
+    a1.set_title("Bacteria levels by rainfall", pad=28)
+    _subtitle(a1, "Dots = geometric mean; line = middle 50%; faint dots = samples")
+    a1.legend(loc="upper left", bbox_to_anchor=(0, -0.34), fontsize=7.8, ncols=1)
+
+    bars = a2.bar(x[shown], t.pct_over[shown], width=0.55, color=SERIES, zorder=2)
+    for b, v in zip(bars, t.pct_over[shown]):
+        a2.annotate(f"{v:.0f}%", (b.get_x() + b.get_width() / 2, v), xytext=(0, 3), textcoords="offset points",
+                    ha="center", va="bottom", fontsize=9, color=INK)
+    a2.set_xticks(x)
+    a2.set_xticklabels(xl, fontsize=8)
+    a2.set_xlim(-0.5, len(t) - 0.5)
+    a2.set_ylim(0, 100)
+    a2.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    a2.grid(axis="x", visible=False)
+    a2.set_xlabel(xtitle, fontsize=8.5)
+    a2.set_title(f"Share of samples over {SINGLE_SAMPLE_LIMIT} MPN", pad=28)
+    sub = f"{n_rain:,} samples with rainfall data"
+    if n_rain < n_all:
+        sub += f" (of {n_all:,})"
+    _subtitle(a2, sub)
+    for xi, n in zip(x[~shown], t.n[~shown]):
+        a2.text(xi, 3, f"only {n}\nsample{'s' if n != 1 else ''}", ha="center", va="bottom", fontsize=7.8, color=MUTED)
+    fig.subplots_adjust(top=0.72, bottom=0.24)
+    fig.text(0.125, 0.975, f"{heading}: rainfall and water quality", ha="left", va="top", fontsize=12.5,
+             fontweight="semibold", color=INK)
+    note = " · Too few samples in some rainfall ranges, so shown as dry vs wet weather" if mode == "wetdry" else ""
+    fig.text(0.125, 0.915, f"{place} · Site ID {srow.site_id}{note}", ha="left", va="top", fontsize=9, color=INK_2)
+    _brand_footer(fig, logo_height_in=0.32)
+    return fig
+
+
 def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) -> dict[int, str]:
     """All sites in one PDF (out), plus one small PDF per site in out.parent/sites/.
     Returns {site_id: relative path of that site's PDF}."""
     order = sites.sort_values(["waterbody", "site"])
+    program_rain = _rain_groups(samples[samples.in_season].dropna(subset=["rain_in"]), "bins")   # all sites
     site_dir = out.parent / "sites"
     site_dir.mkdir(exist_ok=True)
     made: dict[int, str] = {}
@@ -1332,8 +1488,9 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
                       fontsize=8)
             _brand_footer(fig, logo_height_in=0.32)
             rel = site_pdf_name(srow.site_id)
-            with PdfPages(out.parent / rel) as one:       # the site's own two-page PDF
-                for f_ in (fig1, fig):
+            fig3 = site_rainfall_chart(g, srow, heading, place, program_rain)   # page 2: rainfall
+            with PdfPages(out.parent / rel) as one:       # the site's own three-page PDF
+                for f_ in (fig1, fig3, fig):               # 1 geomean by season, 2 rainfall, 3 every sample
                     one.savefig(f_)
                     pdf.savefig(f_)
             made[int(srow.site_id)] = rel
@@ -1341,8 +1498,10 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
                 fn = re.sub(r"[^A-Za-z0-9]+", "_", f"{srow.site_id:03d}_{srow.site}").strip("_")
                 fig1.savefig(png_dir / f"{fn}_geomean.png")
                 fig.savefig(png_dir / f"{fn}_samples.png")
+                fig3.savefig(png_dir / f"{fn}_rainfall.png")
             plt.close(fig1)
             plt.close(fig)
+            plt.close(fig3)
     return made
 
 
@@ -1926,7 +2085,7 @@ def build_data_layers(out: Path) -> list[dict]:
         # and "_status" (the status, noting the status group when the two disagree)
         made = ["_source"] if L.get("file_labels") else []
         made += ["_done"] if complete and not only else []
-        keep = [k for k in [L.get("title"), L.get("subtitle"), L.get("contacts")] + list(L.get("fields", {}))
+        keep = [k for k in [L.get("title"), L.get("subtitle"), L.get("contacts"), L.get("website")] + list(L.get("fields", {}))
                 + made if k]
         keep = list(dict.fromkeys(keep))
         if not built:
@@ -2032,7 +2191,8 @@ def build_data_layers(out: Path) -> list[dict]:
             "url": f"layers/{L['id']}.json", "title": L.get("title"), "titleText": L.get("title_text"),
             "subtitleText": L.get("subtitle_text"),
             "titlePrefix": L.get("titlePrefix", ""),
-            "subtitle": L.get("subtitle"), "contacts": L.get("contacts"), "hover": bool(L.get("hover")),
+            "subtitle": L.get("subtitle"), "contacts": L.get("contacts"), "website": L.get("website"),
+            "hover": bool(L.get("hover")),
             "fields": [[k, lab] for k, lab in L.get("fields", {}).items()],
             "style": L.get("style", {}), "minZoom": L.get("minZoom", 0), "on": bool(L.get("on")),
             "kind": kind, "complete": bool(complete) and not only, "pipeline": only == "pipeline",
@@ -2340,7 +2500,7 @@ def main(argv=None):
     ap.add_argument("--ignore-splits", action="store_true",
                     help="use only the main result, even if AVERAGE_SPLITS is True")
     ap.add_argument("--site-pngs", action="store_true",
-                    help="also save each site's two charts as PNGs (in addition to the PDF)")
+                    help="also save each site's three charts as PNGs (in addition to the PDF)")
     ap.add_argument("--no-map", action="store_true", help="skip the web pages (map and charts page)")
     args = ap.parse_args(argv)
 
