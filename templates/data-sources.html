@@ -33,6 +33,8 @@
   .sources th { font-weight: 600; color: var(--ink-2); font-size: 12px; white-space: nowrap; }
   .sources td.date { white-space: nowrap; }
   .sources tr.note td { color: var(--ink-2); font-style: italic; }
+  .cites { margin: 0 0 10px; padding-left: 18px; }
+  .cites li { margin-bottom: 6px; overflow-wrap: anywhere; }
   .footer { margin-top: 28px; font-size: 12px; color: var(--ink-2); }
   .emblem { display: block; width: 96px; height: auto; margin: 28px auto 0; }
   @media (max-width: 720px) {
@@ -93,6 +95,32 @@
   <section class="card" id="sources">
     <h3>Data Sources</h3>
     {{SOURCES}}
+  </section>
+
+  <section class="card" id="citations">
+    <h3>Citations &amp; Licenses</h3>
+    <h4 id="green-roofs">Green Roofs (NYC)</h4>
+    <p>The Green Roofs layer shows every roof in The Nature Conservancy's green roof dataset, which is licensed
+      under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">Creative
+      Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)</a>. Please cite the
+      dataset and the paper based on it:</p>
+    <ul class="cites">
+      <li><b>Dataset:</b> Treglia, M. L., McPhearson, T., Sanderson, E. W., Yetman, G., &amp; Maxwell, E. N. (2018).
+        <i>Green Roofs Footprints for New York City, Assembled from Available Data and Remote Sensing</i>
+        (Version 1.0.0) [Dataset]. Zenodo.
+        <a href="https://doi.org/10.5281/zenodo.1469674" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.1469674</a></li>
+      <li><b>Paper:</b> Treglia, M. L., McPhearson, T., Sanderson, E. W., Yetman, G., &amp; Maxwell, E. N. (2022).
+        Examining the distribution of green roofs in New York City through a lens of social, ecological, and
+        technological filters. <i>Ecology and Society, 27</i>(3).
+        <a href="https://doi.org/10.5751/ES-13303-270320" target="_blank" rel="noopener">https://doi.org/10.5751/ES-13303-270320</a></li>
+    </ul>
+    <p><b>Changes made for this portal:</b> every roof in the dataset is shown, whatever its size, as a point at
+      its center rather than as its outline. The layer also includes NYC DEP's finished green roofs, except those
+      that are already in this dataset (on the same tax lot and within 20 meters, or with the same recorded area),
+      so each roof appears once. The dataset was mapped from 2016 aerial imagery, so roofs built since then appear
+      only if NYC DEP lists them. The Green Roofs layer as shown here is shared under the same license
+      (CC BY-NC-SA 4.0). The data is provided as is; its authors and The Nature Conservancy are not responsible
+      for how it is used.</p>
   </section>
 
   <p class="footer">This website was made using open-source programming languages and publicly available

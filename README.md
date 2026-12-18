@@ -139,9 +139,11 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | The browser-tab icon (favicon) | Replace `templates/assets/swim-emblem.png`, ideally a square PNG with a transparent background, 512 px or larger. The script makes all the sizes browsers need (`favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`), so there's nothing to convert. |
 | Chart fonts and colors | `templates/assets/fonts/` (Poppins), plus `INK`, `SERIES`, etc. in the CONFIGURATION section of `cwqt_visualize.py`. The footer text on each chart is `CHART_FOOTER`. |
 | Basemap choices or the streams overlay | the `BASEMAPS` and `WATERWAYS` lists near the top of the script in `templates/map.html`. `WATERWAYS.minZoom` sets how far in you must zoom before streams appear; each basemap's `streams` says whether choosing it turns the overlay on (Light gray) or off (Streets, Satellite). |
+| How close-together sites and labs are spread apart or grouped ("+N") | `SPREAD` in `templates/map.html` (see [Close-together sites and labs](#close-together-sites-and-labs)) |
+| How small green infrastructure squares start when zoomed out | each layer's `style.zoom_scale` in `data/layers.json` |
 | The text of a layer's "i" box | that layer's `info` in `data/layers.json` (a list of lines; a line starting with `- ` is a bullet, `**text**` is bold). |
 | Which waterbodies count as creeks, bays or major rivers in the "recovery after rain" chart | `WATERBODY_GROUPS` and `SITE_GROUP_OVERRIDES` in the CONFIGURATION section of `cwqt_visualize.py` |
-| Which green infrastructure types count as vegetated or green-grey, and their colors | the `lists` and each layer's `style` in `data/layers.json`. See [Green infrastructure](#green-infrastructure). |
+| Which green infrastructure types count as vegetated, green-grey or green roofs, and their colors | the `lists` and each layer's `style` in `data/layers.json`. See [Green infrastructure](#green-infrastructure). |
 | The feedback email address | the `mailto:` link of the "Provide Feedback" button in `templates/charts.html` and in `templates/data-sources.html` |
 | Thresholds, categories, season dates | the CONFIGURATION section of `cwqt_visualize.py` (used by the charts *and* the map) |
 
@@ -159,7 +161,8 @@ script. Keep them where you want those values to appear.
 - On phones the legend starts collapsed, button labels shorten, and tap targets are larger.
 - CWQT sites are water droplets with a white outline, colored by category. The legend's Enterococcus
   section appears only while "Show sampling sites" is checked, and its title names the layer being
-  shown: "Enterococcus Bacteria Levels (2026)", "(Latest 30 Days)" or "(All Seasons)". The category
+  shown: "Enterococcus Bacteria Levels (2026 results)", "(Latest 30 Days)" or "(2012–2026)" for all
+  seasons (an earlier season reads e.g. "(2024 results)"). The category
   labels ("Good: ≤ 35", "Advisory: 35–104", "Poor: > 104") are `CATEGORY_LABELS` in
   `cwqt_visualize.py`, so they read the same on the map and in the chart legends.
 - The legend ends with a "Data disclosures & sources" link to `data-sources.html`, which has the
@@ -170,9 +173,16 @@ script. Keep them where you want those values to appear.
   show.
 - Green infrastructure is drawn as small squares (points) and shapes (polygons) in the same color, so
   one legend swatch covers both: solid green with a darker green border for vegetated, solid grayish
-  green for green-grey. Pipeline projects (not finished yet) are their own layer: hollow squares and
-  hatched shapes with a dashed outline, in the same two colors. Each legend row appears only while its
-  layer is checked. The colors were checked for color-blind separation.
+  green for green-grey, and solid green with a black border for green roofs. Pipeline projects (not
+  finished yet) are their own layer: hollow squares and hatched shapes with a dashed outline, in the
+  same colors. The squares start at 40% of their size at the ~1-mile zoom (12) and grow to full size
+  at the ~500 ft zoom (16) (`style.zoom_scale`). Each legend row appears only while its layer is
+  checked. The colors were checked for color-blind separation.
+- In the Layers menu, each group (Partner Laboratories, Flooding, Green Infrastructure…) has its own
+  checkbox that turns all of its layers on or off. It shows a tick when all are on and a dash when only
+  some are.
+- Where sampling sites or labs would cover each other, they're spread apart or grouped under a "+N"
+  badge (see [Close-together sites and labs](#close-together-sites-and-labs)).
 - Charts use Poppins and SWIM navy, with a footer showing the source, the "Data through" date and the
   SWIM logo. The charts page ends with the SWIM emblem.
 - Site popups: the title and place, the current category, the geometric mean and most recent result,
@@ -188,7 +198,8 @@ script. Keep them where you want those values to appear.
   map (the `gi_vegetated` entry and the lists in `data/layers.json`); its colors and settings are the
   `GI_…` values in the CONFIGURATION section of `cwqt_visualize.py`. Its footer names the DEP download
   date (read from the file names) instead of the CWQT "Data through" date.
-- Each site's PDF has three pages: (1) its seasonal geomean by year, colored by category, for a quick
+- Each site's PDF has three pages, all US letter size, landscape (11 × 8.5 in, `LETTER_IN`; the
+  charts stretch to fill the page while text keeps its size): (1) its seasonal geomean by year, colored by category, for a quick
   read; (2) rainfall: chart 3 for that site alone (geomean and share over the limit by rainfall range,
   with all sites for comparison); (3) every sample, by season. A rainfall range is drawn only with at
   least 5 samples (hollow below 10). A site needs 3 such ranges for this chart; otherwise page 2 shows
@@ -212,6 +223,7 @@ Besides the CWQT sites, the map's Layers menu offers the datasets in `data/`:
 | Flooding | Future 100-Year Flood Zone (climate-adjusted) | any zoom | dark blue, see-through, drawn under the FEMA layer so the extra area shows |
 | Green Infrastructure (NYC) | Vegetated Green Infrastructure (finished) | ~1-mile zoom (12) | solid green squares and shapes, darker green border |
 | Green Infrastructure (NYC) | Green-Grey Infrastructure (finished) | ~1-mile zoom (12) | solid grayish-green squares and shapes |
+| Green Infrastructure (NYC) | Green Roofs (The Nature Conservancy, plus NYC DEP's finished green roofs) | ~1-mile zoom (12) | solid green squares with a black border |
 | Green Infrastructure (NYC) | Pipeline Projects (in design or construction, both kinds) | ~1-mile zoom (12) | hollow squares and hatched shapes, dashed outline |
 | Disadvantaged Communities | NJ Overburdened Communities | any zoom | black outline, see-through black hatching |
 | Disadvantaged Communities | NYS Disadvantaged Communities | any zoom | black outline, see-through black hatching |
@@ -225,7 +237,7 @@ be clicked (so outfalls, sites and other features under them still can); each ha
 to its checkbox instead, which opens a box explaining the layer. Each point layer is drawn as one picture rather than one
 marker per point, and only what's on screen is drawn, so even the 17,000 green infrastructure
 features stay fast: with all three green infrastructure layers on at zoom 12 the map uses about 13 MB of
-memory, versus about 2 MB with only the CWQT sites and labs. If that feels slow on phones, raise
+memory, versus about 2 MB with only the CWQT sites and labs (the green roofs add little: about 800 points). If that feels slow on phones, raise
 their `minZoom` to 13 in `data/layers.json`. The Outfalls layer is the largest download (31,000
 points with the New Jersey outfalls, about 0.6 MB compressed), so it also starts at zoom 12.
 
@@ -286,12 +298,29 @@ nj_cafe_4ft`). It saves dated files into `data/flooding/`; delete the older copy
 dates in `data/data_sources.csv`. It also downloads the FloodNet sensor locations
 (`floodnet_sensors_…geojson`), which aren't on the map yet.
 
+### Close-together sites and labs
+At wider zooms, many sampling sites and labs sit within a few pixels of each other. The map works out,
+for the current zoom, which icons would overlap and:
+- **spreads small groups** (up to 8 icons) around their shared center, each icon on its own side of
+  the group, with a thin gray line and dot marking its exact spot;
+- **groups larger crowds** under one icon (the site with the most samples, or a lab) with a "+N" badge
+  saying how many more are there. Clicking the badge spreads that group out and fades everything else;
+  its "×" (or any zoom) puts it back.
+
+Groups are recalculated at every zoom, so zooming in separates them. Only the CWQT sites and the lab
+icons are moved; green infrastructure and the other layers always stay on their exact spots. The
+settings are `SPREAD` in `templates/map.html`: `spacing` (pixels between spread icons), `max` (the
+largest group that's spread rather than badged) and `overlap` (how much icons may touch before they
+count as overlapping).
+
 ### Green infrastructure
-All three green infrastructure layers read all four DEP files in `data/green_infrastructure/NYC_Green_Infrastructure_…/`
+The vegetated, green-grey and pipeline layers read all four DEP files in `data/green_infrastructure/NYC_Green_Infrastructure_…/`
 (Point Layer, Porous Pavement, Medians and Regulated Projects) and split them by `asset_type`:
 
-- **Vegetated vs. green-grey.** The two lists at the bottom of `data/layers.json`,
-  `vegetated_types` and `green_grey_types`, decide which layer each `asset_type` belongs to. To move a
+- **Vegetated vs. green-grey vs. green roofs.** The lists at the bottom of `data/layers.json`,
+  `vegetated_types`, `green_grey_types` and `green_roof_types` ("Green Roof", "Combined Blue/Green
+  Roof", "Rooftop Farm"), decide which layer each `asset_type` belongs to. Finished green roof types go
+  to Green Roofs; unfinished ones stay in Pipeline Projects. To move a
   type, cut it from one list and paste it into the other. A type in neither list (including a blank
   one) is drawn as vegetated, and the daily run prints a note naming it so it can be added to a list.
   "Multiple GI Components", "Multiple Assets" and similar mixed projects count as vegetated.
@@ -312,6 +341,29 @@ All three green infrastructure layers read all four DEP files in `data/green_inf
   left out, such as the 1899-12-30 placeholder some Regulated Projects use for "no date". Set by
   `built_date`.
 
+**Green Roofs.** The `gi_green_roofs` layer combines two sources:
+- **The Nature Conservancy (TNC):** every roof in `data/green_infrastructure/TNC_GreenRoofData…geojson`,
+  *Green Roofs Footprints for New York City* (Treglia et al. 2018, version 1.0.0, from Zenodo), whatever
+  its size. TNC mapped the roofs from 2016 aerial imagery, so roofs built since then aren't in it. The
+  file has each roof's outline; the map shows a point at its center (`as_points`), since most roofs are
+  too small to see as shapes until zoomed far in.
+- **NYC DEP:** finished roofs of the `green_roof_types` from the Point Layer and Regulated Projects
+  files, unless TNC's file already has them (`skip_duplicates_of`): a DEP roof is left out when it's on
+  the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). Each
+  run lists the DEP roofs it left out in `tables/gi_green_roofs_duplicates_left_out.csv`. With the
+  November 2026 DEP download: 131 finished DEP green roofs, 58 already in TNC's file, 73 added, for 809
+  roofs in all.
+
+**License.** TNC's data is licensed CC BY-NC-SA 4.0 (Creative Commons Attribution-NonCommercial-
+ShareAlike), and TNC confirmed by email (December 2026) that showing it in this noncommercial portal is
+fine with attribution. That needs three things, which are in place: (1) the credit line at the bottom of
+each TNC roof's popup (`credit` in the TNC source in `layers.json`); (2) the Green Roofs row in
+`data/data_sources.csv`; (3) the "Citations & Licenses" section of `templates/data-sources.html`, which
+cites the dataset and its paper, says what was changed (all roofs shown, as points, with DEP duplicates
+left out) and that the layer is shared under the same license. Keep all three if the layer changes.
+TNC is preparing an updated dataset (about 2021 conditions); when it comes out, replace the file and
+update the version, year and DOI in all three places.
+
 ### The data folder
 `data/` has one folder per kind of layer; `layers.json` and `data_sources.csv` stay at the top.
 
@@ -320,7 +372,7 @@ All three green infrastructure layers read all four DEP files in `data/green_inf
 | `data/cwqt/` | `CWQT_Partner_Labs.geojson` (partner labs) and `CWQT_Sites_GoogleMyMap.csv` (each site's "See raw data" link) |
 | `data/sewers_stormwater/` | NYC outfalls, NJ CSO and MS4 outfalls, NYC combined sewer drainage areas |
 | `data/flooding/` | the NYC stormwater flood map, FEMA flood zones (NYC and NJ), the future flood zones (NYC 2080s, NJ CAFE, NJ inland +3 ft) and FloodNet sensors |
-| `data/green_infrastructure/` | the DEP green infrastructure download (a dated folder of four files) |
+| `data/green_infrastructure/` | the DEP green infrastructure download (a dated folder of four files) and The Nature Conservancy's green roofs (`TNC_GreenRoofData2016_20180917.geojson`) |
 | `data/disadvantaged_communities/` | NJ Overburdened Communities and NYS Disadvantaged Communities |
 
 File patterns in `layers.json` include the folder (e.g. `flooding/nj_cafe_4ft_*.geojson`). If a file is
@@ -341,7 +393,8 @@ file's dates in `data/data_sources.csv`.
 **Adding a dataset.** Put the file in the matching `data/` folder (or a new one), then copy an existing entry in `data/layers.json` and
 edit it. The notes at the top of that file explain each setting, including `where` (split one file
 into several layers, as the Active/Historic labs do), `style.icon` (draw an icon instead of a dot),
-`style.shape` (`"square"`), `style.hatch`, `complete` / `built_date` (see above), and `sources` /
+`style.shape` (`"square"`), `style.hatch`, `style.zoom_scale`, `complete` / `built_date` (see above),
+`as_points`, `credit`, `skip_duplicates_of` (see Green Roofs above), and `sources` /
 `map` / `format` (several files in one layer, renaming and formatting their fields, as the outfalls
 and disadvantaged communities layers do), and `info` (an "i" box, as the flood layers have). Add the new source to `data/data_sources.csv` too. Files must be GeoJSON in
 latitude/longitude, like NYC Open Data's GeoJSON exports. Shapefiles and KML files need converting

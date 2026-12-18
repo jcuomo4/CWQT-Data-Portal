@@ -80,7 +80,7 @@ from matplotlib.colors import ListedColormap  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator  # noqa: E402
-from matplotlib.transforms import offset_copy  # noqa: E402
+from matplotlib.transforms import Bbox, offset_copy  # noqa: E402
 
 warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 
@@ -639,14 +639,16 @@ def _brand_footer(fig, logo_height_in=0.36, note=None):
     top = bb.y0 - 0.08                         # just under the lowest element
     note = note if note is not None else _footer_note
     note = f"{CHART_FOOTER}  ·  {note}" if note else CHART_FOOTER
-    fig.text(bb.x0 / fw, (top - logo_height_in / 2) / fh, note, ha="left", va="center",
-             fontsize=8, color=INK_2)
+    t = fig.text(bb.x0 / fw, (top - logo_height_in / 2) / fh, note, ha="left", va="center",
+                 fontsize=8, color=INK_2)
+    fig._swim_footer = [t]                     # so _fit_letter can take it off and put it back
     img = _chart_logo()
     if img is not False:
         w_in = logo_height_in * img.shape[1] / img.shape[0]
         ax = fig.add_axes([(bb.x1 - w_in) / fw, (top - logo_height_in) / fh, w_in / fw, logo_height_in / fh])
         ax.imshow(img, interpolation="lanczos")
         ax.set_axis_off()
+        fig._swim_footer.append(ax)
 
 
 def _fmt_int(v, _pos=None):
@@ -698,6 +700,49 @@ def _quality_bands(ax, axis="y", tint=True, labels=True, label_pos=1.002):
 def _subtitle(ax, text, y=1.0):
     ax.annotate(text, xy=(0, y), xycoords="axes fraction", xytext=(0, 6),
                 textcoords="offset points", fontsize=9, color=INK_2, va="bottom", ha="left")
+
+
+def _below(ax, inches: float) -> dict:
+    """Legend placement: its top-left corner this many inches below the chart's bottom-left corner
+    (a fixed distance, so it stays put when _fit_letter makes the chart taller)."""
+    return {"loc": "upper left", "bbox_to_anchor": (0, 0),
+            "bbox_transform": offset_copy(ax.transAxes, fig=ax.figure, y=-inches, units="inches")}
+
+
+# Site PDFs: every page is US letter, landscape, with these margins (inches: left/right, top/bottom)
+LETTER_IN = (11.0, 8.5)
+LETTER_MARGIN_IN = (0.5, 0.45)
+
+
+def _fit_letter(fig, logo_height_in=0.32) -> Bbox:
+    """Resize a site chart so that it and its footer fill a US letter landscape page: the charts
+    grow or shrink, while the text, margins around the charts and the footer keep their size.
+    Returns the page area to pass to savefig(bbox_inches=...), so every page is exactly 11 x 8.5 in."""
+    for art in getattr(fig, "_swim_footer", []):
+        art.remove()
+    fig._swim_footer = []
+    mx, my = LETTER_MARGIN_IN
+    tw, th = LETTER_IN[0] - 2 * mx, LETTER_IN[1] - 2 * my - (logo_height_in + 0.12)
+    for _ in range(5):
+        W, H = fig.get_size_inches()
+        bb = fig.get_tightbbox(fig.canvas.get_renderer())
+        dw, dh = tw - bb.width, th - bb.height
+        if abs(dw) < 0.01 and abs(dh) < 0.01:
+            break
+        pos = [ax.get_position() for ax in fig.axes]
+        L, R = min(p.x0 for p in pos) * W, max(p.x1 for p in pos) * W
+        B, T = min(p.y0 for p in pos) * H, max(p.y1 for p in pos) * H
+        W2, H2 = W + dw, H + dh
+        sx, sy = (R - L + dw) / (R - L), (T - B + dh) / (T - B)     # only the chart area stretches
+        fig.set_size_inches(W2, H2)
+        for ax, p in zip(fig.axes, pos):
+            x0, y0 = L + (p.x0 * W - L) * sx, B + (p.y0 * H - B) * sy
+            ax.set_position([x0 / W2, y0 / H2, p.width * W * sx / W2, p.height * H * sy / H2])
+    _brand_footer(fig, logo_height_in=logo_height_in)
+    bb = fig.get_tightbbox(fig.canvas.get_renderer())
+    x0 = bb.x0 - (LETTER_IN[0] - bb.width) / 2
+    y1 = bb.y1 + my
+    return Bbox.from_bounds(x0, y1 - LETTER_IN[1], *LETTER_IN)
 
 
 def short_name(site: str, waterbody: str) -> str:
@@ -1291,7 +1336,7 @@ def site_geomean_chart(g, srow, heading: str, place: str):
                       label=CATEGORY_LABELS[k]) for k in ("good", "advisory", "poor")]
     handles.append(Line2D([], [], marker="o", ls="", ms=8, mfc=SURFACE, mec=INK_2, mew=1.8,
                           label=f"Fewer than {MIN_SAMPLES_FOR_GEOMEAN} samples that season"))
-    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0, -0.2), ncols=4, fontsize=8)
+    ax.legend(handles=handles, ncols=4, fontsize=8, **_below(ax, 0.72))
     _brand_footer(fig, logo_height_in=0.32)
     return fig
 
@@ -1395,7 +1440,7 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
     a1.set_xlabel(xtitle, fontsize=8.5)
     a1.set_title("Bacteria levels by rainfall", pad=28)
     _subtitle(a1, "Dots = geometric mean; line = middle 50%; faint dots = samples")
-    a1.legend(loc="upper left", bbox_to_anchor=(0, -0.34), fontsize=7.8, ncols=1)
+    a1.legend(fontsize=7.8, ncols=1, **_below(a1, 0.78))
 
     bars = a2.bar(x[shown], t.pct_over[shown], width=0.55, color=SERIES, zorder=2)
     for b, v in zip(bars, t.pct_over[shown]):
@@ -1416,10 +1461,13 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
     for xi, n in zip(x[~shown], t.n[~shown]):
         a2.text(xi, 3, f"only {n}\nsample{'s' if n != 1 else ''}", ha="center", va="bottom", fontsize=7.8, color=MUTED)
     fig.subplots_adjust(top=0.72, bottom=0.24)
-    fig.text(0.125, 0.975, f"{heading}: rainfall and water quality", ha="left", va="top", fontsize=12.5,
-             fontweight="semibold", color=INK)
+    # the heading sits a fixed distance from the top (offsets in inches), so it stays put on a taller page
+    top = lambda inches: offset_copy(fig.transFigure, fig=fig, y=-inches, units="inches")
+    fig.text(0.125, 1, f"{heading}: rainfall and water quality", ha="left", va="top", fontsize=12.5,
+             fontweight="semibold", color=INK, transform=top(0.12))
     note = " · Too few samples in some rainfall ranges, so shown as dry vs wet weather" if mode == "wetdry" else ""
-    fig.text(0.125, 0.915, f"{place} · Site ID {srow.site_id}{note}", ha="left", va="top", fontsize=9, color=INK_2)
+    fig.text(0.125, 1, f"{place} · Site ID {srow.site_id}{note}", ha="left", va="top", fontsize=9, color=INK_2,
+             transform=top(0.41))
     _brand_footer(fig, logo_height_in=0.32)
     return fig
 
@@ -1484,15 +1532,15 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             handles, labels_ = ax.get_legend_handles_labels()
             handles.append(Line2D([], [], color=INK, lw=2))
             labels_.append("Season geometric mean")
-            ax.legend(handles, labels_, loc="upper left", bbox_to_anchor=(0, -0.2), ncols=4,
-                      fontsize=8)
+            ax.legend(handles, labels_, ncols=4, fontsize=8, **_below(ax, 0.72))
             _brand_footer(fig, logo_height_in=0.32)
             rel = site_pdf_name(srow.site_id)
             fig3 = site_rainfall_chart(g, srow, heading, place, program_rain)   # page 2: rainfall
             with PdfPages(out.parent / rel) as one:       # the site's own three-page PDF
                 for f_ in (fig1, fig3, fig):               # 1 geomean by season, 2 rainfall, 3 every sample
-                    one.savefig(f_)
-                    pdf.savefig(f_)
+                    page = _fit_letter(f_)                 # every page US letter, landscape
+                    one.savefig(f_, bbox_inches=page)
+                    pdf.savefig(f_, bbox_inches=page)
             made[int(srow.site_id)] = rel
             if png_dir is not None:
                 fn = re.sub(r"[^A-Za-z0-9]+", "_", f"{srow.site_id:03d}_{srow.site}").strip("_")
@@ -1822,7 +1870,9 @@ def _match(cond, props: dict, lists: dict) -> bool:
     if "any" in cond:
         return any(_match(c, props, lists) for c in cond["any"])
     v = _ci(_clean_value(props.get(cond["field"])))
-    in_list = lambda name: _ci_place(v) in _list_set(lists, name)
+    # in_list / not_in_list take one list name or several, e.g. ["green_grey_types", "green_roof_types"]
+    in_list = lambda name: any(_ci_place(v) in _list_set(lists, n)
+                               for n in ([name] if isinstance(name, str) else name))
     tests = {
         "equals": lambda t: v == _ci(t), "not_equals": lambda t: v != _ci(t),
         "in": lambda t: v in {_ci(x) for x in t}, "not_in": lambda t: v not in {_ci(x) for x in t},
@@ -1893,6 +1943,10 @@ def _format_value(v, how: str):
         return f"{k}{suf}"
     if how == "inches":      # 15 -> "15 in"; 0 or negative (e.g. -999) means unknown
         return None if n is None or n <= 0 else f"{n:g} in"
+    if how == "sqft":        # 1173.9 -> "1,174 sq ft"; 0 or less means unknown
+        return None if n is None or n <= 0 else f"{n:,.0f} sq ft"
+    if how == "fraction_pct":   # 0.069 (a fraction) -> "7%"
+        return None if n is None or n <= 0 else f"{n * 100:.0f}%" if n * 100 >= 1 else "under 1%"
     if how == "nyc_county":  # "Kings" -> "Kings (Brooklyn)"
         return _NYC_COUNTY.get(str(v), v)
     return v
@@ -2023,6 +2077,92 @@ def _mostly_inside(g, mask: list, samples: int = 15) -> bool:
     return hits * 2 > len(pts)
 
 
+_M_PER_DEG = (84_400, 110_950)      # meters per degree of longitude / latitude at about 40.7° N
+
+
+def _center_point(g):
+    """A point for a Polygon / MultiPolygon: the center of its largest part (or a point on its outline
+    if that center falls outside, as it can for an L-shaped roof). Points are returned as they are."""
+    if not g or g["type"] == "Point":
+        return g
+    rings = _rings_of(g)
+    if not rings:
+        return None
+    ring = max(rings, key=_ring_area_m2)
+    a = np.asarray(ring, dtype=float)[:, :2]
+    x, y = a[:, 0], a[:, 1]
+    cross = x * np.roll(y, -1) - np.roll(x, -1) * y
+    area = cross.sum() / 2
+    if abs(area) < 1e-14:
+        cx, cy = float(x.mean()), float(y.mean())
+    else:
+        cx = float(((x + np.roll(x, -1)) * cross).sum() / (6 * area))
+        cy = float(((y + np.roll(y, -1)) * cross).sum() / (6 * area))
+    if not _in_ring(cx, cy, ring):
+        cx, cy = float(x[0]), float(y[0])
+    return {"type": "Point", "coordinates": [cx, cy]}
+
+
+def _meters_to_shape(x, y, g) -> float:
+    """Distance in meters from a lon/lat point to a polygon (0 if the point is inside it)."""
+    best = math.inf
+    for ring in _rings_of(g):
+        if _in_ring(x, y, ring):
+            return 0.0
+        a = (np.asarray(ring, dtype=float)[:, :2] - [x, y]) * _M_PER_DEG
+        p, q = a[:-1], a[1:]
+        d = q - p
+        L2 = (d ** 2).sum(axis=1)
+        t = np.clip(np.where(L2 > 0, -(p * d).sum(axis=1) / np.where(L2 > 0, L2, 1), 0), 0, 1)
+        best = min(best, float(np.hypot(*(p + t[:, None] * d).T).min()))
+    return best
+
+
+def _duplicate_finder(spec: dict):
+    """For a source's "skip_duplicates_of" (see the notes in layers.json): returns a function that
+    tells whether a feature duplicates one in another file, and what it matched.
+    A feature counts as a duplicate when it is on the same tax lot (spec["key"], e.g. BBL) as one of
+    the other file's shapes AND either lies within spec["within_m"] meters of it or records the same
+    area (within spec["area_tolerance"], e.g. 0.02 = 2%)."""
+    matches = data_files(spec["file"])
+    if not matches:
+        print(f"  note: skip_duplicates_of file {spec['file']} not found in data/; nothing left out")
+        return lambda raw, g: None
+    by_key: dict = {}
+    for feat in json.loads(matches[-1].read_text(encoding="utf-8")).get("features", []):
+        p, g = feat.get("properties") or {}, feat.get("geometry")
+        k = _clean_value(p.get(spec["other_key"]))
+        if k is not None and g:
+            by_key.setdefault(str(k), []).append((g, _num_or_none(p.get(spec.get("other_area", ""))), p))
+    within, tol = spec.get("within_m", 20), spec.get("area_tolerance", 0.02)
+
+    def find(raw, g):
+        k = _clean_value(raw.get(spec["key"]))
+        pt = _center_point(g)
+        if k is None or not pt:
+            return None
+        area = _num_or_none(raw.get(spec.get("area", "")))
+        x, y = pt["coordinates"][:2]
+        for og, oarea, op in by_key.get(str(k), []):
+            near = _meters_to_shape(x, y, og) <= within
+            same_area = bool(area and oarea) and abs(area - oarea) <= tol * max(area, oarea)
+            if near or same_area:
+                return op
+        return None
+    return find
+
+
+def _md_inline(text: str) -> str:
+    """Escape text and turn [link text](address) into links; **text** is bold. Addresses can be
+    web links (opened in a new tab) or links within the portal, e.g. data-sources.html#green-roofs."""
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(text))
+    def link(m):
+        url = html.unescape(m[2])
+        new_tab = ' target="_blank" rel="noopener"' if url.startswith("http") else ""
+        return f'<a href="{html.escape(url)}"{new_tab}>{m[1]}</a>'
+    return re.sub(r"\[([^\]]+)\]\(((?:https?://|#|[\w.-]+\.html)[^)\s]*)\)", link, t)
+
+
 def _info_html(lines) -> str:
     """layers.json "info" (a list of lines) -> HTML for the map's "i" box. A line starting with "- "
     is a bullet; **text** is bold. Everything else is escaped, so plain text is safe to write."""
@@ -2078,17 +2218,25 @@ def build_data_layers(out: Path) -> list[dict]:
             continue
         cats = L.get("categories")
         values = L.get("values", {})
+        # complete / built_date / only can also be set per source (the Green Roofs layer checks
+        # status only for NYC DEP's files; The Nature Conservancy's roofs have no status)
         complete, built = L.get("complete"), L.get("built_date")
         only = L.get("only")              # "complete" or "pipeline": keep just those features
+        any_complete = bool(complete) or any(s.get("complete") for s in sources)
+        any_built = bool(built) or any(s.get("built_date") for s in sources)
+        # credit (per source): a line at the bottom of the popup crediting the data's authors,
+        # e.g. the license and citation of The Nature Conservancy's green roofs
+        credits = list(dict.fromkeys(s["credit"] for s in sources if s.get("credit")))
         # Fields made here rather than read from the file: "_source" (the file's label),
-        # "_done" (1 = finished, 0 = in design/construction), "_built" (month and year finished)
-        # and "_status" (the status, noting the status group when the two disagree)
-        made = ["_source"] if L.get("file_labels") else []
-        made += ["_done"] if complete and not only else []
+        # "_done" (1 = finished, 0 = in design/construction), "_built" (month and year finished),
+        # "_status" (the status, noting the status group when the two disagree) and "_credit"
+        made = ["_source"] if L.get("file_labels") or any(s.get("file_labels") for s in sources) else []
+        made += ["_done"] if any_complete and not only else []
+        made += ["_credit"] if credits else []
         keep = [k for k in [L.get("title"), L.get("subtitle"), L.get("contacts"), L.get("website")] + list(L.get("fields", {}))
                 + made if k]
         keep = list(dict.fromkeys(keep))
-        if not built:
+        if not any_built:
             keep = [k for k in keep if k != "_built"]
         where = L.get("where")
         unlisted = {}
@@ -2106,12 +2254,20 @@ def build_data_layers(out: Path) -> list[dict]:
             return index[v]
 
         rows, kinds, counts = [], set(), {}
+        dupes_found = []
         for src, f in jobs:
             lookups = {_lookup_key(h): _lookup_table(h["lookup"]) for h in _lookup_specs(src)}
             # drop_inside: leave out features lying mostly inside other shapes (e.g. FEMA flood zones in
             # the Passaic County towns the portal doesn't cover, which the FEMA file has no town for)
             mask = _mask(src["drop_inside"], lists) if src.get("drop_inside") else None
             n_dropped = 0
+            # skip_duplicates_of: leave out features that are already in another file (NYC DEP green
+            # roofs that The Nature Conservancy's file also has)
+            dupe_of = _duplicate_finder(src["skip_duplicates_of"]) if src.get("skip_duplicates_of") else None
+            s_complete = src["complete"] if "complete" in src else complete
+            s_built = src["built_date"] if "built_date" in src else built
+            as_points = src.get("as_points", L.get("as_points", False))
+            credit = credits.index(src["credit"]) if src.get("credit") else None
             src_values = {k: {_ci(c): x for c, x in m.items()} for k, m in src.get("values", {}).items()}
             fmt = {**L.get("format", {}), **src.get("format", {})}
             n_before = len(rows)
@@ -2136,15 +2292,26 @@ def build_data_layers(out: Path) -> list[dict]:
                         unlisted[wv or "(blank)"] = unlisted.get(wv or "(blank)", 0) + 1
                 raw = dict(raw)
                 raw["_source"] = file_label.get(f)
-                if complete:
-                    done, raw["_status"] = _gi_done(raw, complete, built, today)
+                if credit is not None:
+                    raw["_credit"] = str(credit)
+                if s_complete:
+                    done, raw["_status"] = _gi_done(raw, s_complete, s_built, today)
                     if only and (only == "complete") != done:
                         continue
                     raw["_done"] = "1" if done else "0"
-                    if built and done:   # month and year finished, only for finished features
-                        d = _gi_built_date(raw, built, today)
+                    if s_built and done:   # month and year finished, only for finished features
+                        d = _gi_built_date(raw, s_built, today)
                         if d is not None:
                             raw["_built"] = f"{d:%B %Y}"
+                if dupe_of:
+                    other = dupe_of(raw, g)
+                    if other is not None:
+                        dupes_found.append((f.name, raw, other))
+                        continue
+                if as_points:
+                    g = _center_point(g)
+                    if not g:
+                        continue
                 vals = []
                 for k in keep:
                     v = _clean_value(raw.get(k))
@@ -2174,6 +2341,20 @@ def build_data_layers(out: Path) -> list[dict]:
                 print(f"  note: no {k} found for {', '.join(sorted(ms))} in {f.name}; those features "
                       f"have no {k}" + (" and may be filtered out" if src.get("where") else ""))
             _lookup_misses.clear()
+        if dupes_found:
+            # The features left out as duplicates, for checking: tables/<layer id>_duplicates_left_out.csv
+            tbl = out / "tables"
+            tbl.mkdir(parents=True, exist_ok=True)
+            spec = next(s["skip_duplicates_of"] for s in sources if s.get("skip_duplicates_of"))
+            show = [k for k in keep if not k.startswith("_")] + ["_status", "_built"]
+            with open(tbl / f"{L['id']}_duplicates_left_out.csv", "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["file"] + show + ["matched_" + k for k in spec.get("report", [])])
+                for name, raw, other in dupes_found:
+                    w.writerow([name] + [_clean_value(raw.get(k)) for k in show]
+                               + [_clean_value(other.get(k)) for k in spec.get("report", [])])
+            print(f"  layer '{L['name']}': left out {len(dupes_found)} features already in "
+                  f"{data_files(spec['file'])[-1].name} (listed in tables/{L['id']}_duplicates_left_out.csv)")
         if unlisted:
             print(f"  note: types not in the '{where['note_unless_in']}' list, drawn as "
                   f"'{L['name']}' or its pipeline (check data/layers.json): "
@@ -2195,7 +2376,8 @@ def build_data_layers(out: Path) -> list[dict]:
             "hover": bool(L.get("hover")),
             "fields": [[k, lab] for k, lab in L.get("fields", {}).items()],
             "style": L.get("style", {}), "minZoom": L.get("minZoom", 0), "on": bool(L.get("on")),
-            "kind": kind, "complete": bool(complete) and not only, "pipeline": only == "pipeline",
+            "kind": kind, "complete": any_complete and not only, "pipeline": only == "pipeline",
+            "credits": [_md_inline(c) for c in credits],
             "interactive": L.get("interactive", True) is not False,
             "info": _info_html(L["info"]) if L.get("info") else None,
             "infoLink": L.get("info_link"),
@@ -2247,19 +2429,19 @@ def build_map(season, sites, site_all, site_year, win, pdfs: dict, logo: str, ou
 
     # Order of the choices under Layers > CWQT water quality. The first one is shown when
     # the map opens; "earlier": True puts a season under the nested "Earlier seasons" list.
-    # "legend" is the part in brackets in the legend title, e.g. "Enterococcus Bacteria Levels (2026)".
+    # "legend" is the part in brackets in the legend title, e.g. "Enterococcus Bacteria Levels (2026 results)".
     seasons = sorted((int(y) for y in site_year.year.unique()), reverse=True)
-    layers = [{"name": f"{seasons[0]} season", "label": f"{seasons[0]} season", "legend": str(seasons[0]),
+    layers = [{"name": f"{seasons[0]} season", "label": f"{seasons[0]} season", "legend": f"{seasons[0]} results",
                "rows": _stat_rows(site_year[site_year.year == seasons[0]], ids)}]
     if win is not None and len(win):
         s0, s1 = win.window_start.iloc[0], win.window_end.iloc[0]
         layers.append({"name": f"Latest 30 days ({s0:%b %-d}–{s1:%b %-d})",
                        "label": f"30 days, {s0:%b %-d}–{s1:%b %-d, %Y}", "legend": "Latest 30 Days",
                        "rows": _stat_rows(win, ids)})
-    layers.append({"name": f"All seasons ({y0}–{y1})", "label": f"all seasons {y0}–{y1}", "legend": "All Seasons",
+    layers.append({"name": f"All seasons ({y0}–{y1})", "label": f"all seasons {y0}–{y1}", "legend": f"{y0}–{y1}",
                    "rows": _stat_rows(site_all, ids)})
     for y in seasons[1:]:
-        layers.append({"name": f"{y} season", "label": f"{y} season", "legend": str(y), "earlier": True,
+        layers.append({"name": f"{y} season", "label": f"{y} season", "legend": f"{y} results", "earlier": True,
                        "rows": _stat_rows(site_year[site_year.year == y], ids)})
 
     data = {
@@ -2378,7 +2560,7 @@ def nj_area_sentence() -> str:
 
 def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
     """Write data-sources.html from templates/data-sources.html and data/data_sources.csv.
-    In the CSV, "[from script]" is filled in here: Last Updated = the latest CWQT sample date,
+    Source names (and note rows) can include [link text](address) links. In the CSV, "[from script]" is filled in here: Last Updated = the latest CWQT sample date,
     Retrieved = the day of this run (the sheet is downloaded fresh each time). "[sheet link]" is
     the CWQT_SHEET_URL setting, so the master sheet's address can stay private (no link shown)."""
     now = pd.Timestamp.now(tz="America/New_York")
@@ -2402,7 +2584,7 @@ def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
             parts.append(f"<h4 id=\"{e(anchor)}\">{e(section)}</h4><table class=\"sources\"><thead><tr>"
                          + "".join(f"<th>{e(lab)}</th>" for _, lab in cols) + "</tr></thead><tbody>")
         if not any(r.get(k) for k in ("layer", "publisher", "link", "last_updated", "retrieved")):
-            parts.append(f'<tr class="note"><td colspan="{len(cols)}">{e(r.get("source_name", ""))}</td></tr>')
+            parts.append(f'<tr class="note"><td colspan="{len(cols)}">{_md_inline(r.get("source_name", ""))}</td></tr>')
             continue
         cells = []
         for k, lab in cols:
@@ -2413,6 +2595,8 @@ def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
                 url = os.environ.get("CWQT_SHEET_URL", "").strip() if v == "[sheet link]" else v
                 cell = (f'<a href="{e(url)}" target="_blank" rel="noopener">Link</a>'
                         if url.startswith("http") else "—")
+            elif k == "source_name":    # may hold [link text](address), e.g. a link to the citations
+                cell = _md_inline(v) or "—"
             else:
                 cell = e(_source_date(v) if k in ("last_updated", "retrieved") else v) or "—"
             cls = ' class="layer"' if k == "layer" else ' class="date"' if k in ("last_updated", "retrieved") else ""
