@@ -458,7 +458,15 @@
   // Features not yet finished (layers with "complete" in layers.json, e.g. green infrastructure
   // in design or under construction) are drawn see-through with a dotted outline.
   const INCOMPLETE = { fillOpacity: 0.3, opacity: 0.95, weight: 1.2 };
+  // Shapes from points_when_small sources (The Nature Conservancy's green roofs) give way to a point at
+  // their center while they're smaller than SMALL_PX on screen (sqrt of their area), so small roofs stay visible
+  const SMALL_PX = 8;
+  const metersPerPixel = () => 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / Math.pow(2, map.getZoom() + 8);
   function shapeStyle(meta, f) {
+    if (f.properties._sz !== undefined && f.properties._sz / metersPerPixel() < SMALL_PX) return { stroke: false, fill: false };
+    return { stroke: true, fill: true, ...fullShapeStyle(meta, f) };     // stroke / fill: undo a hidden shape
+  }
+  function fullShapeStyle(meta, f) {
     const st = meta.style || {}, c = extraColor(meta, f), done = !meta.complete || f.properties._done !== "0";
     // style.opacity layers (flooding): solid here; the whole layer is see-through (seeThrough below),
     // so shapes that overlap, e.g. a layer's NYC and New Jersey files, don't look darker.
@@ -468,7 +476,9 @@
                               fillColor: hatchFill(c), fillOpacity: 1, dashArray: "4,3" };
     if (st.hatch) return { color: st.border || c, weight: st.weight || 1, opacity: 1,
                            fillColor: hatchFill(st.hatch, true), fillOpacity: 1 };
-    return { color: st.border || c, weight: done ? (st.weight || 1) : INCOMPLETE.weight, opacity: done ? 0.9 : INCOMPLETE.opacity,
+    // style.shape_weight: outline width for shapes only (green roof outlines are thinner than their squares' border)
+    const w = st.shape_weight || st.weight || 1;
+    return { color: st.border || c, weight: done ? w : INCOMPLETE.weight, opacity: done ? 0.9 : INCOMPLETE.opacity,
              fillColor: c, fillOpacity: done ? (st.fill === undefined ? 0.15 : st.fill) : INCOMPLETE.fillOpacity,
              dashArray: done ? null : "3,3" };
   }
@@ -543,6 +553,11 @@
       const st = meta.style || {}, di = d.k.indexOf("_done");
       this._meta = meta; this._d = d; this._idx = idx; this._hit = -1;
       this._r0 = st.radius || 3; this._r = this._r0; this._s = 1; this._square = st.shape === "square";
+      // pointOf: where each point is ([lon, lat]); sizeOf: a shape's size in meters, for points that stand
+      // in for shapes only while the shapes are too small to see (see SMALL_PX)
+      this._pointOf = options.pointOf || (i => d.f[i][0]);
+      this._sizeOf = options.sizeOf || null;
+      this._hide = new Uint8Array(idx.length);
       this._xy = new Float32Array(idx.length * 2);
       this._groups = new Map();               // one path per color and finished/unfinished
       idx.forEach((i, j) => {
@@ -554,13 +569,16 @@
       });
     },
     rowAt(j) { return this._d.f[this._idx[j]]; },
+    pointAt(j) { const [x, y] = this._pointOf(this._idx[j]); return L.latLng(y, x); },
     _project() {
-      const m = this._map, f = this._d.f;
+      const m = this._map;
       this._s = zoomShare(this._meta.style || {}, m.getZoom());
       this._r = this._r0 * this._s;
+      const mpp = metersPerPixel();
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       this._idx.forEach((i, j) => {
-        const q = m.latLngToLayerPoint([f[i][0][1], f[i][0][0]]);
+        this._hide[j] = this._sizeOf && this._sizeOf(i) / mpp >= SMALL_PX ? 1 : 0;
+        const [lon, lat] = this._pointOf(i), q = m.latLngToLayerPoint([lat, lon]);
         this._xy[2 * j] = q.x; this._xy[2 * j + 1] = q.y;
         if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
       });
@@ -576,6 +594,7 @@
       for (const g of this._groups.values()) {
         ctx.beginPath();
         for (const j of g.js) {
+          if (this._hide[j]) continue;
           const x = xy[2 * j], y = xy[2 * j + 1];
           if (x < b.min.x - r || x > b.max.x + r || y < b.min.y - r || y > b.max.y + r) continue;
           if (this._square) ctx.rect(x - r, y - r, 2 * r, 2 * r);
@@ -599,6 +618,7 @@
       const t = this._r + this._clickTolerance(), xy = this._xy;
       let best = -1, bd = Infinity;
       for (let j = 0; j < this._idx.length; j++) {
+        if (this._hide[j]) continue;
         const dx = xy[2 * j] - p.x, dy = xy[2 * j + 1] - p.y;
         if (Math.abs(dx) <= t && Math.abs(dy) <= t && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = j; }
       }
@@ -645,20 +665,27 @@
       d.f.forEach((row, i) => (typeof row[0][0] === "number" ? pts : shapes).push(i));
       if (shapes.length) {
         const own = meta.style && meta.style.opacity !== undefined;
+        const props = i => { const p = rowProps(d, d.f[i]); if (d.c && d.c[i]) p._sz = d.c[i][2]; return p; };
         g._shapes = L.geoJSON({ type: "FeatureCollection", features: shapes.map(i => ({ type: "Feature",
-          properties: rowProps(d, d.f[i]), geometry: d.f[i][0] })) },
+          properties: props(i), geometry: d.f[i][0] })) },
           { renderer: own ? seeThrough(meta) : renderer, interactive: meta.interactive !== false,
             style: f => shapeStyle(meta, f) });
         g._own = own;
         g.addLayer(g._shapes);
       }
       if (pts.length) { g._points = new PointCloud(meta, d, pts, { renderer }); g.addLayer(g._points); }
+      if (d.c) {      // points standing in for shapes while they're too small to see
+        const small = Object.keys(d.c).map(Number);
+        g._small = new PointCloud(meta, d, small, { renderer, pointOf: i => d.c[i], sizeOf: i => d.c[i][2] });
+        g.addLayer(g._small);
+        g._restyle = () => g._shapes.setStyle(f => shapeStyle(meta, f));   // after a zoom (see syncExtra)
+        g._z = map.getZoom();
+      }
       g.on("click", e => {
         const l = e.layer;                 // the shape or point layer that was clicked
         if (l.feature) openFeature(meta, l.feature.properties, e.latlng);
-        else if (l === g._points && l._hit >= 0) {
-          const row = l.rowAt(l._hit);
-          openFeature(meta, rowProps(d, row), L.latLng(row[0][1], row[0][0]));
+        else if ((l === g._points || l === g._small) && l._hit >= 0) {
+          openFeature(meta, rowProps(d, l.rowAt(l._hit)), l.pointAt(l._hit));
         }
       });
     }
@@ -672,18 +699,18 @@
   function restack() {
     const on = EXTRA.map((m, i) => extraState[i].layer).filter(l => l && map.hasLayer(l));
     on.forEach(l => { if (l._shapes && !l._own) l._shapes.bringToFront(); });
-    on.forEach(l => { if (l._points) l._points.bringToFront(); });
+    on.forEach(l => { if (l._points) l._points.bringToFront(); if (l._small) l._small.bringToFront(); });
     if (cwqtLayer) cwqtLayer.eachLayer(x => x.bringToFront());
     declutter();
   }
 
   // ---------- keeping sampling sites and labs from covering each other ----------
-  // Where sites or labs would overlap at the current zoom, they're spread around their shared center,
-  // each with a thin line to its exact spot. Where too many crowd together (usually zoomed far out),
+  // Where sites or labs would overlap at the current zoom, they're nudged apart just enough to stop
+  // overlapping, each staying as close as it can to its exact spot (marked by a thin line and dot). Where too many crowd together (usually zoomed far out),
   // one icon stays on its spot with a "+N" badge; clicking the badge spreads the group out ("×" or a
   // zoom closes it again). Groups are worked out from screen distances, so they change with the zoom.
   const SPREAD = {
-    spacing: 18,     // pixels between neighbors once spread out
+    gap: 3,          // pixels left between icons once they're spread out
     max: 8,          // groups larger than this get a "+N" badge instead (until the badge is clicked)
     overlap: 0.8,    // icons count as overlapping when closer than this share of their combined size
   };
@@ -704,19 +731,28 @@
     });
     return items;
   }
-  // Positions around a group's center: one ring, or more rings for a large group opened from its badge
-  function slots(n) {
-    if (n <= SPREAD.max) {
-      const R = n === 1 ? 0 : SPREAD.spacing / (2 * Math.sin(Math.PI / n));
-      return Array.from({ length: n }, (_, k) => [R, 2 * Math.PI * k / n]);
+  // Spread a group's icons: start each on its exact spot and push overlapping pairs apart, a little at a
+  // time, while each is gently pulled back toward its spot. Icons end up next to where they really
+  // are, in the same arrangement, and move only as far as they need to. Returns the icons' middles.
+  function relax(its) {
+    const q = its.map((it, k) => it.p.add([Math.cos(k * 2.4) * 0.6, Math.sin(k * 2.4) * 0.6]));   // icons on the very same spot
+    for (let iter = 0; iter < 400; iter++) {
+      const settle = iter >= 250;                     // last rounds: no pull, just clear any overlap left
+      if (!settle) q.forEach((x, k) => { q[k] = x.add(its[k].p.subtract(x).multiplyBy(0.05)); });
+      let worst = 0;
+      for (let i = 0; i < q.length; i++) {
+        for (let j = i + 1; j < q.length; j++) {
+          const need = its[i].r + its[j].r + SPREAD.gap, d = q[j].subtract(q[i]), dist = Math.hypot(d.x, d.y);
+          if (dist >= need) continue;
+          const dir = dist > 1e-6 ? d.divideBy(dist) : L.point(Math.cos(i + j), Math.sin(i + j));
+          const push = dir.multiplyBy((need - dist) / 2);
+          q[i] = q[i].subtract(push); q[j] = q[j].add(push);
+          worst = Math.max(worst, need - dist);
+        }
+      }
+      if (settle && worst < 0.3) break;
     }
-    const out = [], gap = SPREAD.spacing + 3;
-    for (let ring = 1; out.length < n; ring++) {
-      const R = gap * (ring + 0.4), cap = Math.floor(2 * Math.PI * R / gap);
-      const m = Math.min(cap, n - out.length);
-      for (let k = 0; k < m; k++) out.push([R, 2 * Math.PI * k / m + ring * 0.5]);
-    }
-    return out;
+    return q;
   }
   function declutter(force) {
     const z = map.getZoom(), items = declutterItems();
@@ -736,7 +772,11 @@
       G.rep = G.items.reduce((a, b) => (b.rank > a.rank ? b : a));     // the site with the most samples (or a lab)
       G.center = G.items.reduce((s, it) => s.add(it.p), L.point(0, 0)).divideBy(n);
       if (n === 1) { G.mode = "one"; G.R = G.items[0].r; }
-      else if (n <= SPREAD.max) { G.mode = "spread"; G.R = slots(n)[0][0] + Math.max(...G.items.map(it => it.r)); }
+      else if (n <= SPREAD.max) {          // the space the spread-out group takes up
+        G.mode = "spread"; G.q = relax(G.items);
+        G.center = G.q.reduce((s, x) => s.add(x), L.point(0, 0)).divideBy(n);
+        G.R = Math.max(...G.q.map((x, k) => x.distanceTo(G.center) + G.items[k].r));
+      }
       else { G.mode = "badge"; G.center = G.rep.p; G.R = G.rep.r + 8; }
     };
     groups.forEach(shape);
@@ -765,28 +805,23 @@
         badge(G.rep, `+${n}`, `${what} here: click to show`, () => { openGroup = key; declutter(true); }, !!openGroup);
         return;
       }
-      // Spread around the center, keeping each icon on its own side of the group: icons nearest the
-      // center take the inner ring, and around each ring they keep their real order
-      const sl = slots(G.items.length), turn = Math.atan2(G.items[0].p.y - G.center.y, G.items[0].p.x - G.center.x);
-      const angle = (q, c) => (Math.atan2(q.y - c.y, q.x - c.x) - turn + 4 * Math.PI) % (2 * Math.PI);
-      const placed = [], left = [...G.items].sort((u, v) => u.p.distanceTo(G.center) - v.p.distanceTo(G.center));
-      for (const R of [...new Set(sl.map(x => x[0]))]) {
-        const ring = sl.filter(x => x[0] === R).map(x => x[1]).sort((u, v) => u - v);
-        const who = left.splice(0, ring.length).sort((u, v) => angle(u.p, G.center) - angle(v.p, G.center));
-        who.forEach((it, k) => placed.push([it, R, ring[k]]));
-      }
+      // Spread out (a large group only once its badge is clicked), each icon next to its exact spot
+      const qs = G.q && G.q.length === G.items.length ? G.q : relax(G.items);
       const dim = openGroup && !open ? 0.2 : 1;      // another group is open: this one fades
-      placed.forEach(([it, R, a]) => {
-        const q = G.center.add([R * Math.cos(a + turn), R * Math.sin(a + turn)]);
-        const ll = map.unproject(q.subtract([0, it.dy]), z);
+      G.items.forEach((it, k) => {
+        const q = qs[k], ll = map.unproject(q.subtract([0, it.dy]), z);
         show(it, ll);
         if (q.distanceTo(it.p) > 3) {        // a line from the icon to its exact spot, which gets a small dot
           L.polyline([ll, it.home], { renderer: leaderRenderer, color: "#4a5263", weight: 1, opacity: 0.75 * dim, interactive: false }).addTo(declutterLayer);
           L.circleMarker(it.home, { renderer: leaderRenderer, radius: 2, stroke: false, fillColor: "#4a5263", fillOpacity: 0.9 * dim, interactive: false }).addTo(declutterLayer);
         }
       });
-      if (open) badge({ home: map.unproject(G.center, z), kind: "close" }, "×", "Close this group",
-                      () => { openGroup = null; declutter(true); });
+      if (open) {                         // "×" just above the group's top-right corner
+        const corner = L.point(Math.max(...qs.map((q, k) => q.x + G.items[k].r)) + 6,
+                               Math.min(...qs.map((q, k) => q.y - G.items[k].r)) - 6);
+        badge({ home: map.unproject(corner, z), kind: "close" }, "×", "Close this group",
+              () => { openGroup = null; declutter(true); });
+      }
     });
     // While a group is open, everything else fades so the group stands out
     const openItems = new Set(openGroup ? openGroup.split(",") : []);
@@ -817,6 +852,7 @@
       if (st.layer) {
         if (show && !map.hasLayer(st.layer)) st.layer.addTo(map);
         if (!show && map.hasLayer(st.layer)) map.removeLayer(st.layer);
+        if (st.layer._restyle && st.layer._z !== z) { st.layer._z = z; st.layer._restyle(); }   // outlines vs points
       }
       const hintEl = document.getElementById(`extra-hint-${i}`);
       if (hintEl) {
@@ -999,7 +1035,7 @@
        <div class="muted" style="margin-bottom:6px">Most probable number (MPN) per 100 ml (geometric mean)</div>` +
       ["good", "advisory", "poor"].map(k => `<div class="row">${dropSvg(C.colors[k])}${esc(C.labels[k])}</div>`).join("") +
       `<div class="row" style="margin-top:4px">${dropSvg("#ffffff", { stroke: C.ink2, dash: true, w: 10 })}Fewer than ${C.minN} samples</div>
-       <div class="muted" style="margin-top:4px">Click a site for details. Where sites crowd together, they’re spread out (a line marks each exact spot) or grouped as “+N” (click it to show them).</div>`;
+       <div class="muted" style="margin-top:4px">Click a site for details.</div>`;
     const sw = (meta, c) => meta.style && meta.style.opacity !== undefined
       ? `<span class="dot" style="border-radius:2px;background:${c};opacity:${meta.style.opacity}"></span>`
       : meta.style && meta.style.icon

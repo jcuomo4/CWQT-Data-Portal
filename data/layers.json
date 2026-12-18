@@ -61,8 +61,10 @@
     "  and \"Haledon Borough\" matches \"HALEDON BORO\".",
     "min_area: leave out polygon parts and holes smaller than this many square meters (the flood",
     "  layers use 400, about a tenth of an acre, to drop specks left over from raster-based maps).",
-    "as_points: true draws every shape as one point at its center (the Green Roofs layer does this, since",
-    "  most roofs are too small to see as shapes). Can also be set per source.",
+    "as_points: true draws every shape as one point at its center (the Green Roofs layer does this for",
+    "  NYC DEP's roofs). Can also be set per source.",
+    "points_when_small: true keeps the shapes (outlines) but draws each one as a point while it's too small",
+    "  to see at the current zoom (The Nature Conservancy's roofs). Can also be set per source.",
     "complete / built_date can also be set per source; a source without them has no status check.",
     "credit (in a source): a line at the bottom of the popup crediting the data's authors, with",
     "  [link text](address) links, e.g. to a license or to data-sources.html#green-roofs.",
@@ -70,10 +72,13 @@
     "  when its \"key\" field (e.g. bbl, the tax lot) matches the other file's \"other_key\" AND it lies",
     "  within \"within_m\" meters of that file's shape OR its \"area\" matches the other file's \"other_area\"",
     "  within \"area_tolerance\" (0.02 = 2%). Each run lists them in tables/<layer id>_duplicates_left_out.csv.",
+    "  carry: fields copied from the feature left out onto the one kept (unless the value is in",
+    "  carry_ignore), e.g. a DEP \"Rooftop Farm\" becomes the title of the TNC roof it duplicates.",
     "style.zoom_scale: [[zoom, size], [zoom, size]] shrinks points when zoomed out: size is a share of",
     "  style.radius (0.4 = 40%), changing smoothly between the two zooms (12 = scale bar about 1 mile,",
     "  16 = about 500 ft) and staying at the nearer value beyond them.",
-    "in_list / not_in_list can name several lists, e.g. [\"green_grey_types\", \"green_roof_types\"]."
+    "in_list / not_in_list can name several lists, e.g. [\"green_grey_types\", \"green_roof_types\"].",
+    "style.shape_weight: outline width for a layer's shapes, when it should differ from its points' border (style.weight)."
   ],
   "layers": [
     {
@@ -727,6 +732,145 @@
       "only": "complete"
     },
     {
+      "id": "gi_green_roofs",
+      "group": "Green Infrastructure (NYC)",
+      "name": "Green Roofs",
+      "_note": "Every roof in The Nature Conservancy's green roof file (mapped from 2016 aerial imagery), plus NYC DEP's finished green roofs (the types in the green_roof_types list) that aren't already in it. A DEP roof counts as already in it when it's on the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). TNC roofs are drawn as their outlines, or as a point while too small to see; DEP roofs as points. When a DEP roof of another type (Rooftop Farm, Combined Blue/Green Roof) duplicates a TNC roof, the TNC roof takes that type as its title. TNC's data is licensed CC BY-NC-SA 4.0: keep the credit line and the citations on the Data Disclosures & Sources page.",
+      "title": "roof_type",
+      "fields": {
+        "address": "Address",
+        "borough": "Borough",
+        "area": "Green roof area",
+        "share": "Share of roof covered",
+        "_status": "Status",
+        "_built": "Constructed",
+        "project": "Project",
+        "waterbody": "Waterbody",
+        "outfall": "Outfall"
+      },
+      "values": {
+        "borough": {
+          "BK": "Brooklyn",
+          "BX": "Bronx",
+          "MN": "Manhattan",
+          "QN": "Queens",
+          "SI": "Staten Island"
+        }
+      },
+      "format": {
+        "address": "title",
+        "area": "sqft",
+        "share": "fraction_pct"
+      },
+      "sources": [
+        {
+          "_note": "The Nature Conservancy: Green Roofs Footprints for New York City (Treglia et al. 2018), from Zenodo.",
+          "files": [
+            "green_infrastructure/TNC_GreenRoofData*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/TNC_GreenRoofData*.geojson": "The Nature Conservancy (2016 imagery)"
+          },
+          "map": {
+            "roof_type": {
+              "value": "Green Roof"
+            },
+            "address": "address",
+            "borough": "borough",
+            "area": "gr_area",
+            "share": "prop_gr",
+            "bbl": "bbl"
+          },
+          "credit": "Data: [Treglia et al. 2018](data-sources.html#green-roofs) (The Nature Conservancy) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)",
+          "points_when_small": true
+        },
+        {
+          "_note": "NYC DEP's finished green roofs, unless The Nature Conservancy's file already has them.",
+          "files": [
+            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
+            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"
+          ],
+          "file_labels": {
+            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json": "NYC DEP",
+            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json": "NYC DEP · Regulated Project"
+          },
+          "map": {
+            "roof_type": "asset_type",
+            "status": "status",
+            "status_gro": "status_gro",
+            "constructed_date": "constructed_date",
+            "constructe": "constructe",
+            "constracte": "constracte",
+            "area": "asset_area",
+            "bbl": "bbl",
+            "borough": "borough",
+            "project": "project_na",
+            "waterbody": "nyc_waters",
+            "outfall": "outfall"
+          },
+          "where": {
+            "field": "roof_type",
+            "in_list": "green_roof_types"
+          },
+          "complete": {
+            "field": "status",
+            "starts_with": "Constructed",
+            "group_field": "status_gro"
+          },
+          "built_date": {
+            "fields": [
+              "constructed_date",
+              "constructe",
+              "constracte"
+            ],
+            "min_year": 2000
+          },
+          "skip_duplicates_of": {
+            "file": "green_infrastructure/TNC_GreenRoofData*.geojson",
+            "key": "bbl",
+            "other_key": "bbl",
+            "area": "area",
+            "other_area": "gr_area",
+            "within_m": 20,
+            "area_tolerance": 0.02,
+            "report": [
+              "address",
+              "gr_area"
+            ],
+            "carry": [
+              "roof_type"
+            ],
+            "carry_ignore": [
+              "Green Roof"
+            ]
+          },
+          "as_points": true
+        }
+      ],
+      "only": "complete",
+      "style": {
+        "color": "#2b8a3e",
+        "border": "#000000",
+        "shape": "square",
+        "radius": 3,
+        "fill": 0.7,
+        "weight": 1.6,
+        "shape_weight": 1,
+        "zoom_scale": [
+          [
+            12,
+            0.4
+          ],
+          [
+            16,
+            1
+          ]
+        ]
+      },
+      "minZoom": 12,
+      "on": false
+    },
+    {
       "id": "gi_green_grey",
       "group": "Green Infrastructure (NYC)",
       "name": "Green-Grey Infrastructure",
@@ -796,137 +940,6 @@
       "minZoom": 12,
       "on": false,
       "only": "complete"
-    },
-    {
-      "id": "gi_green_roofs",
-      "group": "Green Infrastructure (NYC)",
-      "name": "Green Roofs",
-      "_note": "Every roof in The Nature Conservancy's green roof file (mapped from 2016 aerial imagery), plus NYC DEP's finished green roofs (the types in the green_roof_types list) that aren't already in it. A DEP roof counts as already in it when it's on the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). Each roof is drawn as a point at its center. TNC's data is licensed CC BY-NC-SA 4.0: keep the credit line and the citations on the Data Disclosures & Sources page.",
-      "as_points": true,
-      "title": "roof_type",
-      "fields": {
-        "address": "Address",
-        "borough": "Borough",
-        "area": "Green roof area",
-        "share": "Share of roof covered",
-        "_status": "Status",
-        "_built": "Constructed",
-        "project": "Project",
-        "waterbody": "Waterbody",
-        "outfall": "Outfall"
-      },
-      "values": {
-        "borough": {
-          "BK": "Brooklyn",
-          "BX": "Bronx",
-          "MN": "Manhattan",
-          "QN": "Queens",
-          "SI": "Staten Island"
-        }
-      },
-      "format": {
-        "address": "title",
-        "area": "sqft",
-        "share": "fraction_pct"
-      },
-      "sources": [
-        {
-          "_note": "The Nature Conservancy: Green Roofs Footprints for New York City (Treglia et al. 2018), from Zenodo.",
-          "files": [
-            "green_infrastructure/TNC_GreenRoofData*.geojson"
-          ],
-          "file_labels": {
-            "green_infrastructure/TNC_GreenRoofData*.geojson": "The Nature Conservancy (2016 imagery)"
-          },
-          "map": {
-            "roof_type": {
-              "value": "Green Roof"
-            },
-            "address": "address",
-            "borough": "borough",
-            "area": "gr_area",
-            "share": "prop_gr",
-            "bbl": "bbl"
-          },
-          "credit": "Data: [Treglia et al. 2018](data-sources.html#green-roofs) (The Nature Conservancy) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)"
-        },
-        {
-          "_note": "NYC DEP's finished green roofs, unless The Nature Conservancy's file already has them.",
-          "files": [
-            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
-            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json"
-          ],
-          "file_labels": {
-            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json": "NYC DEP",
-            "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Regulated_Projects)_*.json": "NYC DEP · Regulated Project"
-          },
-          "map": {
-            "roof_type": "asset_type",
-            "status": "status",
-            "status_gro": "status_gro",
-            "constructed_date": "constructed_date",
-            "constructe": "constructe",
-            "constracte": "constracte",
-            "area": "asset_area",
-            "bbl": "bbl",
-            "borough": "borough",
-            "project": "project_na",
-            "waterbody": "nyc_waters",
-            "outfall": "outfall"
-          },
-          "where": {
-            "field": "roof_type",
-            "in_list": "green_roof_types"
-          },
-          "complete": {
-            "field": "status",
-            "starts_with": "Constructed",
-            "group_field": "status_gro"
-          },
-          "built_date": {
-            "fields": [
-              "constructed_date",
-              "constructe",
-              "constracte"
-            ],
-            "min_year": 2000
-          },
-          "skip_duplicates_of": {
-            "file": "green_infrastructure/TNC_GreenRoofData*.geojson",
-            "key": "bbl",
-            "other_key": "bbl",
-            "area": "area",
-            "other_area": "gr_area",
-            "within_m": 20,
-            "area_tolerance": 0.02,
-            "report": [
-              "address",
-              "gr_area"
-            ]
-          }
-        }
-      ],
-      "only": "complete",
-      "style": {
-        "color": "#2b8a3e",
-        "border": "#000000",
-        "shape": "square",
-        "radius": 3,
-        "fill": 0.7,
-        "weight": 1,
-        "zoom_scale": [
-          [
-            12,
-            0.4
-          ],
-          [
-            16,
-            1
-          ]
-        ]
-      },
-      "minZoom": 12,
-      "on": false
     },
     {
       "id": "gi_pipeline",
@@ -1136,8 +1149,6 @@
       "ROWSGS",
       "ROW Bioswale",
       "Rain Garden",
-      "ROW Infiltration Basin with Grass Top",
-      "ROW Infiltration Basin with Combination of Concrete and Grass Top",
       "Engineered Soil Tree Pit",
       "Tree Planting Preservation",
       "Stormwater Planter",
@@ -1157,6 +1168,8 @@
     ],
     "green_grey_types": [
       "ROW Infiltration Basin with Concrete Top",
+      "ROW Infiltration Basin with Grass Top",
+      "ROW Infiltration Basin with Combination of Concrete and Grass Top",
       "Infiltration Basin with Concrete Top",
       "Infiltration Basin",
       "ROW Porous Concrete",

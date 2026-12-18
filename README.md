@@ -173,10 +173,13 @@ script. Keep them where you want those values to appear.
   show.
 - Green infrastructure is drawn as small squares (points) and shapes (polygons) in the same color, so
   one legend swatch covers both: solid green with a darker green border for vegetated, solid grayish
-  green for green-grey, and solid green with a black border for green roofs. Pipeline projects (not
-  finished yet) are their own layer: hollow squares and hatched shapes with a dashed outline, in the
-  same colors. The squares start at 40% of their size at the ~1-mile zoom (12) and grow to full size
-  at the ~500 ft zoom (16) (`style.zoom_scale`). Each legend row appears only while its layer is
+  green for green-grey, and solid green with a thicker black border for green roofs (The Nature
+  Conservancy's roofs are drawn as their outlines once they're big enough on screen; see
+  [Green infrastructure](#green-infrastructure)). Pipeline projects (not finished yet) are their own
+  layer: hollow squares and hatched shapes with a dashed outline, in the same colors. The squares start
+  at 40% of their size at the ~1-mile zoom (12) and grow to full size at the ~500 ft zoom (16)
+  (`style.zoom_scale`). The Layers menu lists them as Vegetated, Green Roofs, Green-Grey, Pipeline
+  (the order of the entries in `data/layers.json`). Each legend row appears only while its layer is
   checked. The colors were checked for color-blind separation.
 - In the Layers menu, each group (Partner Laboratories, Flooding, Green Infrastructure…) has its own
   checkbox that turns all of its layers on or off. It shows a tick when all are on and a dash when only
@@ -198,8 +201,8 @@ script. Keep them where you want those values to appear.
   map (the `gi_vegetated` entry and the lists in `data/layers.json`); its colors and settings are the
   `GI_…` values in the CONFIGURATION section of `cwqt_visualize.py`. Its footer names the DEP download
   date (read from the file names) instead of the CWQT "Data through" date.
-- Each site's PDF has three pages, all US letter size, landscape (11 × 8.5 in, `LETTER_IN`; the
-  charts stretch to fill the page while text keeps its size): (1) its seasonal geomean by year, colored by category, for a quick
+- Each site's PDF has three pages, all the same size (10.6 × 6.2 in, `SITE_PAGE_IN`; each chart is
+  stretched slightly to fill it while its text keeps its size): (1) its seasonal geomean by year, colored by category, for a quick
   read; (2) rainfall: chart 3 for that site alone (geomean and share over the limit by rainfall range,
   with all sites for comparison); (3) every sample, by season. A rainfall range is drawn only with at
   least 5 samples (hollow below 10). A site needs 3 such ranges for this chart; otherwise page 2 shows
@@ -222,8 +225,8 @@ Besides the CWQT sites, the map's Layers menu offers the datasets in `data/`:
 | Flooding | FEMA 100-Year Flood Zone | any zoom | light blue, see-through |
 | Flooding | Future 100-Year Flood Zone (climate-adjusted) | any zoom | dark blue, see-through, drawn under the FEMA layer so the extra area shows |
 | Green Infrastructure (NYC) | Vegetated Green Infrastructure (finished) | ~1-mile zoom (12) | solid green squares and shapes, darker green border |
+| Green Infrastructure (NYC) | Green Roofs (The Nature Conservancy, plus NYC DEP's finished green roofs) | ~1-mile zoom (12) | solid green with a black border: TNC roofs as outlines (squares while too small to see), DEP roofs as squares |
 | Green Infrastructure (NYC) | Green-Grey Infrastructure (finished) | ~1-mile zoom (12) | solid grayish-green squares and shapes |
-| Green Infrastructure (NYC) | Green Roofs (The Nature Conservancy, plus NYC DEP's finished green roofs) | ~1-mile zoom (12) | solid green squares with a black border |
 | Green Infrastructure (NYC) | Pipeline Projects (in design or construction, both kinds) | ~1-mile zoom (12) | hollow squares and hatched shapes, dashed outline |
 | Disadvantaged Communities | NJ Overburdened Communities | any zoom | black outline, see-through black hatching |
 | Disadvantaged Communities | NYS Disadvantaged Communities | any zoom | black outline, see-through black hatching |
@@ -301,15 +304,16 @@ dates in `data/data_sources.csv`. It also downloads the FloodNet sensor location
 ### Close-together sites and labs
 At wider zooms, many sampling sites and labs sit within a few pixels of each other. The map works out,
 for the current zoom, which icons would overlap and:
-- **spreads small groups** (up to 8 icons) around their shared center, each icon on its own side of
-  the group, with a thin gray line and dot marking its exact spot;
+- **nudges small groups apart** (up to 8 icons): each icon starts on its exact spot and is pushed away
+  from the icons it overlaps just far enough to stop overlapping, while being pulled back toward its
+  spot, so the group keeps its real arrangement. A thin gray line and dot mark each exact spot;
 - **groups larger crowds** under one icon (the site with the most samples, or a lab) with a "+N" badge
   saying how many more are there. Clicking the badge spreads that group out and fades everything else;
-  its "×" (or any zoom) puts it back.
+  its "×" (or any zoom) puts it back. The legend doesn't mention this.
 
 Groups are recalculated at every zoom, so zooming in separates them. Only the CWQT sites and the lab
 icons are moved; green infrastructure and the other layers always stay on their exact spots. The
-settings are `SPREAD` in `templates/map.html`: `spacing` (pixels between spread icons), `max` (the
+settings are `SPREAD` in `templates/map.html`: `gap` (pixels left between spread icons), `max` (the
 largest group that's spread rather than badged) and `overlap` (how much icons may touch before they
 count as overlapping).
 
@@ -320,7 +324,9 @@ The vegetated, green-grey and pipeline layers read all four DEP files in `data/g
 - **Vegetated vs. green-grey vs. green roofs.** The lists at the bottom of `data/layers.json`,
   `vegetated_types`, `green_grey_types` and `green_roof_types` ("Green Roof", "Combined Blue/Green
   Roof", "Rooftop Farm"), decide which layer each `asset_type` belongs to. Finished green roof types go
-  to Green Roofs; unfinished ones stay in Pipeline Projects. To move a
+  to Green Roofs; unfinished ones stay in Pipeline Projects. The two right-of-way infiltration basins
+  with grass tops ("…with Grass Top", "…with Combination of Concrete and Grass Top") count as
+  green-grey (since December 2026), on the map and in the charts page's green infrastructure chart. To move a
   type, cut it from one list and paste it into the other. A type in neither list (including a blank
   one) is drawn as vegetated, and the daily run prints a note naming it so it can be added to a list.
   "Multiple GI Components", "Multiple Assets" and similar mixed projects count as vegetated.
@@ -345,22 +351,29 @@ The vegetated, green-grey and pipeline layers read all four DEP files in `data/g
 - **The Nature Conservancy (TNC):** every roof in `data/green_infrastructure/TNC_GreenRoofData…geojson`,
   *Green Roofs Footprints for New York City* (Treglia et al. 2018, version 1.0.0, from Zenodo), whatever
   its size. TNC mapped the roofs from 2016 aerial imagery, so roofs built since then aren't in it. The
-  file has each roof's outline; the map shows a point at its center (`as_points`), since most roofs are
-  too small to see as shapes until zoomed far in.
+  map draws each roof's outline, but while a roof is too small to see (the square root of its area is
+  under 8 pixels, `SMALL_PX` in `templates/map.html`) it's drawn as a square at its center instead
+  (`points_when_small`). So zoomed out the layer is all squares, and zooming in turns more and more of
+  them into outlines (most roofs by the ~200 ft zoom).
 - **NYC DEP:** finished roofs of the `green_roof_types` from the Point Layer and Regulated Projects
-  files, unless TNC's file already has them (`skip_duplicates_of`): a DEP roof is left out when it's on
+  files, drawn as squares (`as_points`), unless TNC's file already has them (`skip_duplicates_of`): a DEP roof is left out when it's on
   the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). Each
   run lists the DEP roofs it left out in `tables/gi_green_roofs_duplicates_left_out.csv`. With the
   November 2026 DEP download: 131 finished DEP green roofs, 58 already in TNC's file, 73 added, for 809
   roofs in all.
+- **Popup titles** name the type: Green Roof, Rooftop Farm or Combined Blue/Green Roof. TNC's file
+  doesn't record type, so its roofs are "Green Roof", except where a DEP roof of another type was left
+  out as its duplicate: the TNC roof then takes DEP's type (`carry` in `skip_duplicates_of`). In
+  November 2026 that's the Brooklyn Navy Yard (Rooftop Farm) and Osborne Association (Combined
+  Blue/Green Roof).
 
 **License.** TNC's data is licensed CC BY-NC-SA 4.0 (Creative Commons Attribution-NonCommercial-
 ShareAlike), and TNC confirmed by email (December 2026) that showing it in this noncommercial portal is
 fine with attribution. That needs three things, which are in place: (1) the credit line at the bottom of
 each TNC roof's popup (`credit` in the TNC source in `layers.json`); (2) the Green Roofs row in
 `data/data_sources.csv`; (3) the "Citations & Licenses" section of `templates/data-sources.html`, which
-cites the dataset and its paper, says what was changed (all roofs shown, as points, with DEP duplicates
-left out) and that the layer is shared under the same license. Keep all three if the layer changes.
+cites the dataset and its paper, says what was changed (all roofs shown, as squares while too small to
+see, some labeled with DEP's roof type, and DEP duplicates left out) and that the layer is shared under the same license. Keep all three if the layer changes.
 TNC is preparing an updated dataset (about 2021 conditions); when it comes out, replace the file and
 update the version, year and DOI in all three places.
 

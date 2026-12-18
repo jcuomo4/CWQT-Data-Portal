@@ -641,7 +641,7 @@ def _brand_footer(fig, logo_height_in=0.36, note=None):
     note = f"{CHART_FOOTER}  ·  {note}" if note else CHART_FOOTER
     t = fig.text(bb.x0 / fw, (top - logo_height_in / 2) / fh, note, ha="left", va="center",
                  fontsize=8, color=INK_2)
-    fig._swim_footer = [t]                     # so _fit_letter can take it off and put it back
+    fig._swim_footer = [t]                     # so _fit_page can take it off and put it back
     img = _chart_logo()
     if img is not False:
         w_in = logo_height_in * img.shape[1] / img.shape[0]
@@ -704,25 +704,26 @@ def _subtitle(ax, text, y=1.0):
 
 def _below(ax, inches: float) -> dict:
     """Legend placement: its top-left corner this many inches below the chart's bottom-left corner
-    (a fixed distance, so it stays put when _fit_letter makes the chart taller)."""
+    (a fixed distance, so it stays put when _fit_page makes the chart taller)."""
     return {"loc": "upper left", "bbox_to_anchor": (0, 0),
             "bbox_transform": offset_copy(ax.transAxes, fig=ax.figure, y=-inches, units="inches")}
 
 
-# Site PDFs: every page is US letter, landscape, with these margins (inches: left/right, top/bottom)
-LETTER_IN = (11.0, 8.5)
-LETTER_MARGIN_IN = (0.5, 0.45)
+# Site PDFs: every page is this size (inches, width x height: the size page 1 always had), with these
+# margins (left/right, top/bottom), so the rainfall page matches the other two
+SITE_PAGE_IN = (10.6, 6.2)
+SITE_PAGE_MARGIN_IN = (0.25, 0.25)
 
 
-def _fit_letter(fig, logo_height_in=0.32) -> Bbox:
-    """Resize a site chart so that it and its footer fill a US letter landscape page: the charts
-    grow or shrink, while the text, margins around the charts and the footer keep their size.
-    Returns the page area to pass to savefig(bbox_inches=...), so every page is exactly 11 x 8.5 in."""
+def _fit_page(fig, logo_height_in=0.32) -> Bbox:
+    """Resize a site chart so that it and its footer fill a SITE_PAGE_IN page: the charts grow or
+    shrink a little, while the text, the space around the charts and the footer keep their size.
+    Returns the page area to pass to savefig(bbox_inches=...), so all three pages are the same size."""
     for art in getattr(fig, "_swim_footer", []):
         art.remove()
     fig._swim_footer = []
-    mx, my = LETTER_MARGIN_IN
-    tw, th = LETTER_IN[0] - 2 * mx, LETTER_IN[1] - 2 * my - (logo_height_in + 0.12)
+    mx, my = SITE_PAGE_MARGIN_IN
+    tw, th = SITE_PAGE_IN[0] - 2 * mx, SITE_PAGE_IN[1] - 2 * my - (logo_height_in + 0.12)
     for _ in range(5):
         W, H = fig.get_size_inches()
         bb = fig.get_tightbbox(fig.canvas.get_renderer())
@@ -740,9 +741,9 @@ def _fit_letter(fig, logo_height_in=0.32) -> Bbox:
             ax.set_position([x0 / W2, y0 / H2, p.width * W * sx / W2, p.height * H * sy / H2])
     _brand_footer(fig, logo_height_in=logo_height_in)
     bb = fig.get_tightbbox(fig.canvas.get_renderer())
-    x0 = bb.x0 - (LETTER_IN[0] - bb.width) / 2
+    x0 = bb.x0 - (SITE_PAGE_IN[0] - bb.width) / 2
     y1 = bb.y1 + my
-    return Bbox.from_bounds(x0, y1 - LETTER_IN[1], *LETTER_IN)
+    return Bbox.from_bounds(x0, y1 - SITE_PAGE_IN[1], *SITE_PAGE_IN)
 
 
 def short_name(site: str, waterbody: str) -> str:
@@ -1538,7 +1539,7 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             fig3 = site_rainfall_chart(g, srow, heading, place, program_rain)   # page 2: rainfall
             with PdfPages(out.parent / rel) as one:       # the site's own three-page PDF
                 for f_ in (fig1, fig3, fig):               # 1 geomean by season, 2 rainfall, 3 every sample
-                    page = _fit_letter(f_)                 # every page US letter, landscape
+                    page = _fit_page(f_)                   # all three pages the same size
                     one.savefig(f_, bbox_inches=page)
                     pdf.savefig(f_, bbox_inches=page)
             made[int(srow.site_id)] = rel
@@ -2120,7 +2121,7 @@ def _meters_to_shape(x, y, g) -> float:
 
 def _duplicate_finder(spec: dict):
     """For a source's "skip_duplicates_of" (see the notes in layers.json): returns a function that
-    tells whether a feature duplicates one in another file, and what it matched.
+    tells whether a feature duplicates one in another file, and what it matched (file, index, properties).
     A feature counts as a duplicate when it is on the same tax lot (spec["key"], e.g. BBL) as one of
     the other file's shapes AND either lies within spec["within_m"] meters of it or records the same
     area (within spec["area_tolerance"], e.g. 0.02 = 2%)."""
@@ -2129,11 +2130,11 @@ def _duplicate_finder(spec: dict):
         print(f"  note: skip_duplicates_of file {spec['file']} not found in data/; nothing left out")
         return lambda raw, g: None
     by_key: dict = {}
-    for feat in json.loads(matches[-1].read_text(encoding="utf-8")).get("features", []):
+    for i, feat in enumerate(json.loads(matches[-1].read_text(encoding="utf-8")).get("features", [])):
         p, g = feat.get("properties") or {}, feat.get("geometry")
         k = _clean_value(p.get(spec["other_key"]))
         if k is not None and g:
-            by_key.setdefault(str(k), []).append((g, _num_or_none(p.get(spec.get("other_area", ""))), p))
+            by_key.setdefault(str(k), []).append((g, _num_or_none(p.get(spec.get("other_area", ""))), p, i))
     within, tol = spec.get("within_m", 20), spec.get("area_tolerance", 0.02)
 
     def find(raw, g):
@@ -2143,11 +2144,11 @@ def _duplicate_finder(spec: dict):
             return None
         area = _num_or_none(raw.get(spec.get("area", "")))
         x, y = pt["coordinates"][:2]
-        for og, oarea, op in by_key.get(str(k), []):
+        for og, oarea, op, i in by_key.get(str(k), []):
             near = _meters_to_shape(x, y, og) <= within
             same_area = bool(area and oarea) and abs(area - oarea) <= tol * max(area, oarea)
             if near or same_area:
-                return op
+                return matches[-1], i, op       # the other file, the feature's place in it, its properties
         return None
     return find
 
@@ -2255,6 +2256,7 @@ def build_data_layers(out: Path) -> list[dict]:
 
         rows, kinds, counts = [], set(), {}
         dupes_found = []
+        row_of, centers = {}, {}     # (file, feature number) -> row; row -> [lon, lat, size in m]
         for src, f in jobs:
             lookups = {_lookup_key(h): _lookup_table(h["lookup"]) for h in _lookup_specs(src)}
             # drop_inside: leave out features lying mostly inside other shapes (e.g. FEMA flood zones in
@@ -2267,11 +2269,12 @@ def build_data_layers(out: Path) -> list[dict]:
             s_complete = src["complete"] if "complete" in src else complete
             s_built = src["built_date"] if "built_date" in src else built
             as_points = src.get("as_points", L.get("as_points", False))
+            small_points = src.get("points_when_small", L.get("points_when_small", False))
             credit = credits.index(src["credit"]) if src.get("credit") else None
             src_values = {k: {_ci(c): x for c, x in m.items()} for k, m in src.get("values", {}).items()}
             fmt = {**L.get("format", {}), **src.get("format", {})}
             n_before = len(rows)
-            for feat in json.loads(f.read_text(encoding="utf-8")).get("features", []):
+            for fi, feat in enumerate(json.loads(f.read_text(encoding="utf-8")).get("features", [])):
                 g = feat.get("geometry")
                 if not g or not g.get("coordinates"):
                     continue
@@ -2306,7 +2309,7 @@ def build_data_layers(out: Path) -> list[dict]:
                 if dupe_of:
                     other = dupe_of(raw, g)
                     if other is not None:
-                        dupes_found.append((f.name, raw, other))
+                        dupes_found.append((f.name, raw, other, src["skip_duplicates_of"]))
                         continue
                 if as_points:
                     g = _center_point(g)
@@ -2333,6 +2336,14 @@ def build_data_layers(out: Path) -> list[dict]:
                     row.append(next((i for i, c in enumerate(cats["classes"])
                                      if rv in c.get("values", []) or rv in lists.get(c.get("list"), ())),
                                     len(cats["classes"])))
+                row_of[(f, fi)] = len(rows)
+                if small_points and g["type"] != "Point":
+                    # points_when_small: the map draws this shape as a point while it's too small to see
+                    c = _center_point(g)
+                    if c:
+                        size = math.sqrt(sum(_ring_area_m2(r) for r in _rings_of(g)))   # meters
+                        centers[len(rows)] = [round(c["coordinates"][0], 5), round(c["coordinates"][1], 5),
+                                              round(size, 1)]
                 rows.append(row)
             counts[f.name] = len(rows) - n_before
             if mask is not None:
@@ -2342,17 +2353,31 @@ def build_data_layers(out: Path) -> list[dict]:
                       f"have no {k}" + (" and may be filtered out" if src.get("where") else ""))
             _lookup_misses.clear()
         if dupes_found:
+            # carry: fields copied from a left-out feature onto the one kept, e.g. DEP's "Rooftop Farm"
+            # becomes the title of The Nature Conservancy's roof it duplicates (values in carry_ignore,
+            # such as a plain "Green Roof", aren't copied)
+            n_carried = 0
+            for _, raw, (of, oi, _), spec in dupes_found:
+                r = row_of.get((of, oi))
+                for k in spec.get("carry", []) if r is not None and k in keep else []:
+                    v = _clean_value(raw.get(k))
+                    if v is not None and _ci(v) not in {_ci(x) for x in spec.get("carry_ignore", [])}:
+                        rows[r][1][keep.index(k)] = sid(values.get(k, {}).get(str(v), v))
+                        n_carried += 1
             # The features left out as duplicates, for checking: tables/<layer id>_duplicates_left_out.csv
             tbl = out / "tables"
             tbl.mkdir(parents=True, exist_ok=True)
-            spec = next(s["skip_duplicates_of"] for s in sources if s.get("skip_duplicates_of"))
+            spec = dupes_found[0][3]
             show = [k for k in keep if not k.startswith("_")] + ["_status", "_built"]
             with open(tbl / f"{L['id']}_duplicates_left_out.csv", "w", newline="", encoding="utf-8") as fh:
                 w = csv.writer(fh)
                 w.writerow(["file"] + show + ["matched_" + k for k in spec.get("report", [])])
-                for name, raw, other in dupes_found:
+                for name, raw, (_, _, other), _ in dupes_found:
                     w.writerow([name] + [_clean_value(raw.get(k)) for k in show]
                                + [_clean_value(other.get(k)) for k in spec.get("report", [])])
+            if n_carried:
+                print(f"  layer '{L['name']}': {n_carried} kept features took a field ({', '.join(spec.get('carry', []))}) "
+                      f"from the duplicate left out")
             print(f"  layer '{L['name']}': left out {len(dupes_found)} features already in "
                   f"{data_files(spec['file'])[-1].name} (listed in tables/{L['id']}_duplicates_left_out.csv)")
         if unlisted:
@@ -2364,7 +2389,10 @@ def build_data_layers(out: Path) -> list[dict]:
         points = kinds == {"point"}
         kind = "point" if points else "shape" if kinds == {"shape"} else "mixed"
         path = layer_dir / f"{L['id']}.json"
-        path.write_text(json.dumps({"k": keep, "s": strings, "p": points, "f": rows},
+        layer_json = {"k": keep, "s": strings, "p": points, "f": rows}
+        if centers:
+            layer_json["c"] = centers      # shapes drawn as points while small (points_when_small)
+        path.write_text(json.dumps(layer_json,
                                    separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
         feats = rows
         metas.append({
