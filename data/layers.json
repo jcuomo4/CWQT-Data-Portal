@@ -1760,18 +1760,16 @@
     "_note": "Text for the \"i\" button beside a group's name in the Layers menu (same format as a layer's \"info\").",
     "Green Infrastructure": {
       "info": [
-        "Green infrastructure uses plants, soil and porous surfaces to soak up or hold rainwater before it reaches the sewers. These layers show practices that are already built:",
+        "Green infrastructure uses plants, soil and porous surfaces to soak up or hold rainwater before it reaches the sewers. It is broken down into the following layers:",
         "- **Vegetated Green Infrastructure:** practices with plants and soil, such as bioswales, rain gardens, planted areas and tree pits.",
-        "- **Green Roofs:** roofs covered with plants (including Jersey City projects that combine a green roof with other practices, such as a detention tank).",
+        "- **Green Roofs:** a building roof that is partially or completely covered with vegetation and a growing medium, planted over a waterproofing membrane.",
         "- **Green-Grey Infrastructure:** practices without plants that let rainwater soak into the ground or store it, such as porous pavement, infiltration basins, cisterns and underground tanks.",
         "- **Pipeline Projects (NYC):** NYC DEP projects still in design or under construction.",
-        "**New York City:** NYC DEP's Green Infrastructure Map, which DEP updates monthly; the portal checks for a new version every day. The Green Roofs layer adds The Nature Conservancy's map of NYC green roofs, made from 2016 aerial photos. For this portal, those roofs are drawn as outlines (or as squares when too small to see), some are labeled with NYC DEP's roof type, and NYC DEP roofs already in that map are left out.",
-        "**New Jersey:** combined from three sources, because no statewide inventory is published:",
-        "- Rutgers Cooperative Extension Water Resources Program's Green Infrastructure Project Database, used with permission and checked for updates every day.",
+        "**New York City:** NYC DEP's Green Infrastructure Map, which includes projects built primarily through NYC Green Infrastructure Program initiatives. The Green Roofs layer adds The Nature Conservancy's map of NYC green roofs, made from 2016 aerial photos.",
+        "**New Jersey:** no statewide inventory is published and the information shown is not comprehensive. The data shown was obtained from the following:",
+        "- Rutgers Cooperative Extension Water Resources Program's database of projects it has supported with design assistance or funding (used with permission).",
         "- The City of Hoboken's right-of-way green infrastructure (last updated 2022). Proposed projects are not shown.",
-        "- Jersey City's list of green infrastructure projects (last updated 2019). SWIM staff located the 16 projects the list has no location for. For many projects the list gives only the year the city approved the project, shown as Year approved.",
-        "A project listed by both Rutgers and Jersey City is shown once, using whichever record has more information.",
-        "**Limitations:** the New Jersey layers are not comprehensive. They mostly show projects by Rutgers and its partners, Hoboken and Jersey City; green infrastructure built by other towns, counties, agencies and private developers is largely missing. Sizes are as reported by each source, and a few Jersey City projects that share an address are drawn slightly apart."
+        "- Jersey City's list of green infrastructure projects (last updated 2019). SWIM staff located the 16 projects the list has no location for."
       ],
       "info_link": "data-sources.html#green-infrastructure"
     }
