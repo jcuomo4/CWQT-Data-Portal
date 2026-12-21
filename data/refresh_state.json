@@ -1,0 +1,23 @@
+{
+  "_note": "Written by refresh_data.py: when each publisher last changed the data that is now in data/ (UTC), so the daily run only downloads a new copy when the publisher's is newer. Delete an entry (or run refresh_data.py --force) to download it again. The nyc_dep_gi dates are the Nov 3, 2026 download date, since the publisher's dates for that copy weren't recorded; the first run will download DEP's Dec 2, 2026 update.",
+  "rutgers_gi": {
+    "publisher_updated": "2026-11-18T15:43:49Z",
+    "downloaded": "2026-12-20T00:00:00Z",
+    "features": 435
+  },
+  "nyc_dep_gi": {
+    "publisher_updated": {
+      "df32-vzax": "2026-11-03T00:00:00Z",
+      "n7f2-dyvt": "2026-11-03T00:00:00Z",
+      "drep-uzs7": "2026-11-03T00:00:00Z",
+      "fm4z-qud6": "2026-11-03T00:00:00Z"
+    },
+    "downloaded": "2026-11-03T00:00:00Z",
+    "features": {
+      "Point_Layer": 16014,
+      "Porous_Pavement_Right_of_Way_Practices": 845,
+      "Medians": 24,
+      "Regulated_Projects": 223
+    }
+  }
+}

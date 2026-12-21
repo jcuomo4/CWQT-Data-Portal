@@ -63,6 +63,7 @@ import os
 import re
 import sys
 import warnings
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1700,10 +1701,12 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 def data_files(pattern: str) -> list[Path]:
     """Files in data/ matching a pattern such as "flooding/nj_cafe_4ft_*.geojson", oldest name first
     (so the last one is the newest dated download). If nothing matches where the pattern says, any
-    subfolder is searched too, so a file moved to another folder is still found."""
-    matches = list(DATA_DIR.glob(pattern)) or list(DATA_DIR.glob("**/" + pattern))
+    subfolder is searched too, so a file moved to another folder is still found. Folders named "Old"
+    (where refresh_data.py keeps earlier downloads) are never used."""
+    current = lambda ms: [f for f in ms if "Old" not in f.relative_to(DATA_DIR).parts]
+    matches = current(DATA_DIR.glob(pattern)) or current(DATA_DIR.glob("**/" + pattern))
     if not matches and "/" in pattern:
-        matches = list(DATA_DIR.glob("**/" + pattern.rsplit("/", 1)[1]))
+        matches = current(DATA_DIR.glob("**/" + pattern.rsplit("/", 1)[1]))
     return sorted(matches, key=lambda f: (f.name, f.as_posix()))
 
 
@@ -1856,6 +1859,39 @@ def _list_set(lists: dict, name: str) -> set:
     return _list_sets[key]
 
 
+_move_file_cache: dict = {}
+_move_file_warned: set = set()
+
+
+def _load_move_file(pattern: str) -> list[dict]:
+    """Rows of a corrected-locations CSV (a layer source's "move_file"), e.g.
+    data/green_infrastructure/jersey_city_gi_locations.csv. Columns: lat and lon (the location to
+    use); set_<field> (optional: replaces that field of the source file, e.g. set_street_address to
+    fix a typo); note (ignored); every other column names a field of the source file, and a feature
+    matches the row when each of those that's filled in equals the feature's value (ignoring case and
+    spaces at the ends). Rows without lat/lon are skipped."""
+    if pattern not in _move_file_cache:
+        rows = []
+        for path in data_files(pattern)[-1:]:
+            with open(path, newline="", encoding="utf-8-sig") as fh:
+                for n, r in enumerate(csv.DictReader(fh), start=2):
+                    r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+                    try:
+                        lat, lon = float(r["lat"]), float(r["lon"])
+                    except (KeyError, ValueError):
+                        continue
+                    rows.append({"row": n, "lat": round(lat, 6), "lon": round(lon, 6),
+                                 "set": {k[4:]: v for k, v in r.items() if k.startswith("set_") and v},
+                                 "match": {k: v for k, v in r.items()
+                                           if v and k not in ("lat", "lon", "note") and not k.startswith("set_")}})
+        if not rows:
+            print(f"  note: move_file {pattern} not found or has no rows with lat and lon")
+        _move_file_cache[pattern] = rows
+    for m in _move_file_cache[pattern]:
+        m.pop("used", None)
+    return _move_file_cache[pattern]
+
+
 def _match(cond, props: dict, lists: dict) -> bool:
     """Does a feature pass a "where" filter? cond is one condition, a list (all must pass),
     {"all": [...]} or {"any": [...]}. A condition names a "field" and one test: equals,
@@ -1950,6 +1986,9 @@ def _format_value(v, how: str):
         return None if n is None or n <= 0 else f"{n * 100:.0f}%" if n * 100 >= 1 else "under 1%"
     if how == "nyc_county":  # "Kings" -> "Kings (Brooklyn)"
         return _NYC_COUNTY.get(str(v), v)
+    if how == "year":        # 2016, "2016", "project approved in 2017", "2019?" -> "2016" / "2017" / "2019?"
+        m = re.search(r"\b(1[89]\d\d|20\d\d)\b(\s*\?)?", str(int(n)) if n is not None else str(v))
+        return (m[1] + ("?" if m[2] else "")) if m else None
     return v
 
 
@@ -1980,22 +2019,35 @@ def _lookup_table(spec: dict) -> dict:
     return {k: next(iter(vs)) for k, vs in seen.items() if len(vs) == 1}   # ambiguous names: no match
 
 
-def _normalize(raw: dict, src: dict, lookups: dict) -> dict:
+def _normalize(raw: dict, src: dict, lookups: dict, lists: dict | None = None) -> dict:
     """Rename a source file's fields to the layer's field names using the source's "map":
     {layer field: source field} or {layer field: {"value": constant}} or
     {layer field: {"from": field, "map": {code: value}, "default": value}} or
-    {layer field: {"lookup": {"file", "key", "value", "match"}}}, or a list of any of these
-    (the first one that gives a value wins)."""
+    {layer field: {"lookup": {"file", "key", "value", "match"}}} or
+    {layer field: {"join": [field or any of these, ...], "sep": ", "}} (the parts that have a value,
+    joined, e.g. street and city) or {layer field: {"regex": pattern, "field": field}} (the first
+    group the pattern finds, e.g. the address after the comma in "Rain Garden, 4th and Washington"),
+    or a list of any of these (the first one that gives a value wins). Any of these can also have
+    "if": a filter (like "where") the feature must pass for the field to be filled, e.g. no
+    practice size for cisterns, whose size unit isn't known."""
     if not src.get("map"):
         return dict(raw)
     out = {}
     missing = {k: {_ci(x) for x in v} for k, v in src.get("missing", {}).items()}
 
     def one(key, how):
+        if isinstance(how, dict) and "if" in how and not _match(how["if"], raw, lists or {}):
+            return None
         if isinstance(how, str):
             v = _clean_value(raw.get(how))
         elif "value" in how:
             v = how["value"]
+        elif "join" in how:
+            parts = [one(key, h) for h in how["join"]]
+            v = how.get("sep", ", ").join(str(p) for p in parts if p is not None and str(p) != "") or None
+        elif "regex" in how:
+            m = re.search(how["regex"], str(_clean_value(raw.get(how["field"])) or ""))
+            v = _clean_value(m[1] if m and m.groups() else m[0] if m else None)
         elif "lookup" in how:
             m = _clean_value(raw.get(how["lookup"]["match"]))
             v = lookups[_lookup_key(how)].get(_ci(m))
@@ -2153,6 +2205,99 @@ def _duplicate_finder(spec: dict):
     return find
 
 
+_place_cache: dict = {}
+_PLACE_SUFFIX = re.compile(r"\s+(city|borough|township|town|village)$")
+
+
+def _place_finder(spec: dict):
+    """For a source's "locate" (see the notes in layers.json): returns a function giving a point's
+    (county, municipality, how found), for files that have neither, only a free-text town name
+    (Rutgers' green infrastructure database has a "City" that can be a neighborhood like "Colonia").
+      1. The town name, when it names exactly one municipality in the reference files ("Clark" ->
+         Clark Township, Union County), or one of several in the county the point lies in
+         ("Springfield" -> Springfield Township in Union County rather than Burlington County).
+      2. Otherwise where the point lies: inside a "shapes" polygon (NJ Overburdened Communities
+         block groups), else the most common place among its "neighbors" nearest "points"
+         (NJDEP's MS4 outfalls, which cover every New Jersey town), if the nearest is within
+         "max_m" meters.
+    The town name comes first because a point near a town line can be placed in the wrong town."""
+    key = json.dumps(spec, sort_keys=True)
+    if key in _place_cache:
+        return _place_cache[key]
+    names: dict = {}                     # normalized municipality name -> {(county, municipality)}
+    shapes, pts, labels = [], [], []
+
+    def place_of(p, s):
+        c = _clean_value(p.get(s["county"]))
+        m = _clean_value(p.get(s["municipality"]))
+        if c is None or m is None or _ci(c) in {_ci(x) for x in s.get("ignore", [])}:
+            return None
+        c, m = str(c).title(), _pretty_name(str(m))
+        for k in {_ci_place(m), _PLACE_SUFFIX.sub("", _ci_place(m))}:
+            names.setdefault(k, set()).add((c, m))
+        return (c, m)
+
+    for s in spec.get("shapes", []):
+        matches = data_files(s["file"])
+        if not matches:
+            print(f"  note: locate file {s['file']} not found in data/")
+            continue
+        for feat in json.loads(matches[-1].read_text(encoding="utf-8")).get("features", []):
+            pl = place_of(feat.get("properties") or {}, s)
+            for ring in _rings_of(feat.get("geometry")) if pl else []:
+                xs, ys = [q[0] for q in ring], [q[1] for q in ring]
+                shapes.append(((min(xs), min(ys), max(xs), max(ys)), ring, pl))
+    for s in spec.get("points", []):
+        matches = data_files(s["file"])
+        if not matches:
+            print(f"  note: locate file {s['file']} not found in data/")
+            continue
+        for feat in json.loads(matches[-1].read_text(encoding="utf-8")).get("features", []):
+            g = feat.get("geometry")
+            pl = place_of(feat.get("properties") or {}, s)
+            if pl and g and g.get("type") == "Point" and g.get("coordinates"):
+                pts.append(g["coordinates"][:2])
+                labels.append(pl)
+    xy = np.asarray(pts, dtype=float) * _M_PER_DEG if pts else np.zeros((0, 2))
+    k, max_m = spec.get("neighbors", 7), spec.get("max_m", 3000)
+
+    def by_map(x, y):
+        for b, ring, pl in shapes:
+            if b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_ring(x, y, ring):
+                return pl, "inside a block group"
+        if len(xy):
+            d = np.hypot(*(xy - np.array([x, y]) * _M_PER_DEG).T)
+            near = np.argsort(d)[:k]
+            if d[near[0]] <= max_m:
+                votes = Counter(labels[i] for i in near)
+                return votes.most_common(1)[0][0], f"nearest outfalls ({d[near[0]]:.0f} m)"
+        return None, "not found"
+
+    def find(raw, g):
+        pt = _center_point(g)
+        if not pt:
+            return None, None, "no location"
+        mapped, how = by_map(*pt["coordinates"][:2])
+        town = _ci_place(_clean_value(raw.get(spec.get("name", ""))) or "")
+        cands = names.get(town) or names.get(_PLACE_SUFFIX.sub("", town)) or set() if town else set()
+        if len(cands) == 1:
+            pl, how = next(iter(cands)), "town name"
+        elif cands and mapped and (same := [c for c in cands if c[0] == mapped[0]]) and len(same) == 1:
+            pl, how = same[0], "town name and county"
+        else:
+            pl = mapped
+        return (pl[0], pl[1], how) if pl else (None, None, how)
+
+    _place_cache[key] = find
+    return find
+
+
+def _address_number(v) -> str | None:
+    """'742 Grand Street, Jersey City' -> '742'; '300-334 Ogden Ave' -> '300'."""
+    m = re.match(r"\s*(\d+)", str(v or ""))
+    return m[1] if m else None
+
+
 def _md_inline(text: str) -> str:
     """Escape text and turn [link text](address) into links; **text** is bold. Addresses can be
     web links (opened in a new tab) or links within the portal, e.g. data-sources.html#green-roofs."""
@@ -2168,11 +2313,8 @@ def _info_html(lines) -> str:
     """layers.json "info" (a list of lines) -> HTML for the map's "i" box. A line starting with "- "
     is a bullet; **text** is bold. Everything else is escaped, so plain text is safe to write."""
     out, items = [], []
-    def bold(t):
-        t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))
-        # [link text](https://...) becomes a link that opens in a new tab
-        return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
-                      r'<a href="\2" target="_blank" rel="noopener">\1</a>', t)
+    # **bold**; [link text](https://...) opens in a new tab; [link text](data-sources.html#...) in this one
+    bold = _md_inline
     for line in ([lines] if isinstance(lines, str) else lines or []):
         if line.startswith("- "):
             items.append(f"<li>{bold(line[2:])}</li>")
@@ -2184,6 +2326,18 @@ def _info_html(lines) -> str:
     if items:
         out.append("<ul>" + "".join(items) + "</ul>")
     return "".join(out)
+
+
+def data_layer_groups() -> dict:
+    """layers.json "groups": {group name: {"info": [lines], "info_link": page}} -> what the map needs
+    for the "i" button beside that group's name in the Layers menu (e.g. Green Infrastructure, whose
+    box explains every layer in the group and where its data comes from)."""
+    try:
+        cfg = json.loads((DATA_DIR / "layers.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {name: {"info": _info_html(g["info"]), "infoLink": g.get("info_link")}
+            for name, g in cfg.get("groups", {}).items() if not name.startswith("_") and g.get("info")}
 
 
 def build_data_layers(out: Path) -> list[dict]:
@@ -2256,6 +2410,10 @@ def build_data_layers(out: Path) -> list[dict]:
 
         rows, kinds, counts = [], set(), {}
         dupes_found = []
+        placed = []          # "locate" results, for checking: tables/<layer id>_places.csv
+        merge_cands = []     # features of sources with a "merge_rank" (see merge_duplicates below)
+        spread_rows = {}     # row -> meters, for sources with "spread_overlaps_m"
+        popup_keys = set(L.get("fields", {})) | {L.get("title")}
         row_of, centers = {}, {}     # (file, feature number) -> row; row -> [lon, lat, size in m]
         for src, f in jobs:
             lookups = {_lookup_key(h): _lookup_table(h["lookup"]) for h in _lookup_specs(src)}
@@ -2273,12 +2431,48 @@ def build_data_layers(out: Path) -> list[dict]:
             credit = credits.index(src["credit"]) if src.get("credit") else None
             src_values = {k: {_ci(c): x for c, x in m.items()} for k, m in src.get("values", {}).items()}
             fmt = {**L.get("format", {}), **src.get("format", {})}
+            # locate: fill in county and municipality for files that have only a town name (Rutgers),
+            # so "where" can keep the portal's New Jersey area
+            locate = _place_finder(src["locate"]) if src.get("locate") else None
+            loc_fields = (src.get("locate") or {}).get("fields", {"county": "county", "municipality": "municipality"})
+            # move: put features at corrected coordinates, e.g. the two projects at 1 Bowers St in
+            # Jersey City that the city's file places on one spot
+            moves, n_moved = src.get("move", []), 0
+            # move_file: the same from a CSV that staff can edit (e.g. locations found for Jersey City
+            # projects the city's file has no coordinates for); see _load_move_file
+            file_moves = _load_move_file(src["move_file"]) if src.get("move_file") else []
             n_before = len(rows)
             for fi, feat in enumerate(json.loads(f.read_text(encoding="utf-8")).get("features", [])):
                 g = feat.get("geometry")
+                if not moves and not file_moves and (not g or not g.get("coordinates")):
+                    continue        # no location (only "move" or "move_file" can give one)
+                props = feat.get("properties") or {}
+                fm = next((m for m in file_moves if m["match"] and all(
+                    _ci(_clean_value(props.get(k))) == _ci(v) for k, v in m["match"].items())), None)
+                if fm:
+                    fm["used"] = True
+                    props = {**props, **fm["set"]}
+                    g = {"type": "Point", "coordinates": [fm["lon"], fm["lat"]]}
+                    n_moved += 1
+                raw = _normalize(props, src, lookups, lists)
+                for mv in ([] if fm else moves):
+                    if _match(mv.get("where"), raw, lists):
+                        g = {"type": "Point", "coordinates": [float(mv["to"][1]), float(mv["to"][0])]}  # to: [lat, lon]
+                        n_moved += 1
+                        break
                 if not g or not g.get("coordinates"):
                     continue
-                raw = _normalize(feat.get("properties") or {}, src, lookups)
+                if locate:
+                    county, muni, how = locate(raw, g)
+                    raw = dict(raw)
+                    if _clean_value(raw.get(loc_fields["county"])) is None:
+                        raw[loc_fields["county"]] = county
+                    if _clean_value(raw.get(loc_fields["municipality"])) is None:
+                        raw[loc_fields["municipality"]] = muni
+                    placed.append([f.name, _clean_value(raw.get(L.get("title", ""))),
+                                   _clean_value(raw.get(src["locate"].get("name", ""))),
+                                   raw.get(loc_fields["county"]), raw.get(loc_fields["municipality"]), how,
+                                   "yes" if _match(src.get("where"), raw, lists) else "no"])
                 if not _match(src.get("where"), raw, lists):
                     continue
                 if mask and _mostly_inside(g, mask):
@@ -2344,7 +2538,25 @@ def build_data_layers(out: Path) -> list[dict]:
                         size = math.sqrt(sum(_ring_area_m2(r) for r in _rings_of(g)))   # meters
                         centers[len(rows)] = [round(c["coordinates"][0], 5), round(c["coordinates"][1], 5),
                                               round(size, 1)]
+                if "merge_rank" in src and g["type"] == "Point":
+                    score = sum(1 for k, v in zip(keep, vals) if v != -1 and k in popup_keys)
+                    x, y = g["coordinates"][:2]
+                    addr = raw.get(L.get("merge_duplicates", {}).get("address", "address"))
+                    merge_cands.append({"row": len(rows), "rank": src["merge_rank"], "file": f.name,
+                                        "x": x, "y": y, "num": _address_number(addr), "score": score,
+                                        "title": _clean_value(raw.get(L.get("title", ""))),
+                                        "address": _clean_value(addr),
+                                        "project": _clean_value(raw.get(L.get("merge_duplicates", {}).get("project", "")))})
+                if src.get("spread_overlaps_m") and g["type"] == "Point":
+                    spread_rows[len(rows)] = float(src["spread_overlaps_m"])
                 rows.append(row)
+            if n_moved:
+                print(f"  {f.name}: placed {n_moved} features at corrected coordinates (\"move\" / \"move_file\")")
+            unused = [m["row"] for m in file_moves if not m.get("used")]
+            if unused and src["move_file"] not in _move_file_warned:
+                _move_file_warned.add(src["move_file"])
+                print(f"  note: {len(unused)} row(s) of {src['move_file']} match no feature in {f.name} "
+                      f"(was the file corrected?): rows {', '.join(map(str, unused))}")
             counts[f.name] = len(rows) - n_before
             if mask is not None:
                 print(f"  {f.name}: left out {n_dropped:,} features inside the drop_inside shapes")
@@ -2380,6 +2592,76 @@ def build_data_layers(out: Path) -> list[dict]:
                       f"from the duplicate left out")
             print(f"  layer '{L['name']}': left out {len(dupes_found)} features already in "
                   f"{data_files(spec['file'])[-1].name} (listed in tables/{L['id']}_duplicates_left_out.csv)")
+        if merge_cands:
+            # merge_duplicates: the same project listed by two sources (e.g. a Jersey City rain garden in
+            # both Rutgers' database and the city's file). Two features from different files are the same
+            # when they lie within "within_m" meters and their addresses start with the same number (or,
+            # without numbers, lie within "close_m" meters and have the same title). The one with more
+            # popup fields filled in is kept; on a tie, the source with the lower "merge_rank".
+            spec = L.get("merge_duplicates", {})
+            within, close = spec.get("within_m", 150), spec.get("close_m", 15)
+            drop, pairs = set(), []
+            for i, a in enumerate(merge_cands):
+                for b in merge_cands[i + 1:]:
+                    if a["file"] == b["file"] or a["row"] in drop or b["row"] in drop:
+                        continue
+                    d = math.hypot((a["x"] - b["x"]) * _M_PER_DEG[0], (a["y"] - b["y"]) * _M_PER_DEG[1])
+                    same = (d <= within and a["num"] and a["num"] == b["num"]) or \
+                           (d <= close and not (a["num"] and b["num"]) and _ci(a["title"]) == _ci(b["title"]))
+                    if same:
+                        keep_a = (a["score"], -a["rank"]) >= (b["score"], -b["rank"])
+                        kept, gone = (a, b) if keep_a else (b, a)
+                        drop.add(gone["row"])
+                        pairs.append((kept, gone, d))
+            if drop:
+                tbl = out / "tables"
+                tbl.mkdir(parents=True, exist_ok=True)
+                with open(tbl / f"{L['id']}_merged_duplicates_left_out.csv", "w", newline="", encoding="utf-8") as fh:
+                    w = csv.writer(fh)
+                    w.writerow(["kept_file", "kept_title", "kept_project", "kept_address", "kept_fields_filled",
+                                "left_out_file", "left_out_title", "left_out_project", "left_out_address",
+                                "left_out_fields_filled", "meters_apart"])
+                    for k_, g_, d in pairs:
+                        w.writerow([k_["file"], k_["title"], k_["project"], k_["address"], k_["score"],
+                                    g_["file"], g_["title"], g_["project"], g_["address"], g_["score"], round(d)])
+                new_index = {}
+                for i in range(len(rows)):
+                    if i not in drop:
+                        new_index[i] = len(new_index)
+                rows = [r for i, r in enumerate(rows) if i not in drop]
+                centers = {new_index[i]: c for i, c in centers.items() if i in new_index}
+                spread_rows = {new_index[i]: m for i, m in spread_rows.items() if i in new_index}
+                for c in merge_cands:
+                    if c["row"] in drop:
+                        counts[c["file"]] -= 1
+                print(f"  layer '{L['name']}': left out {len(drop)} features listed by two sources "
+                      f"(listed in tables/{L['id']}_merged_duplicates_left_out.csv)")
+        if spread_rows:
+            # spread_overlaps_m: points on exactly the same spot (within about 1 m) are moved apart onto
+            # a small circle of this radius, so each one can be seen and clicked (e.g. Jersey City's
+            # three projects all placed at City Hall, 280 Grove St)
+            spots: dict = {}
+            for r in spread_rows:
+                x, y = rows[r][0][:2]
+                spots.setdefault((round(x, 5), round(y, 5)), []).append(r)
+            n_spread = 0
+            for (x, y), rs in spots.items():
+                if len(rs) < 2:
+                    continue
+                for j, r in enumerate(rs):
+                    ang, m = 2 * math.pi * j / len(rs), spread_rows[r]
+                    rows[r][0] = [round(x + m * math.cos(ang) / _M_PER_DEG[0], 6),
+                                  round(y + m * math.sin(ang) / _M_PER_DEG[1], 6)]
+                n_spread += len(rs)
+            if n_spread:
+                print(f"  layer '{L['name']}': moved {n_spread} points that shared a spot slightly apart")
+        if placed:
+            tbl = out / "tables"
+            tbl.mkdir(parents=True, exist_ok=True)
+            with open(tbl / f"{L['id']}_places.csv", "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["file", "title", "town_in_file", "county", "municipality", "found_by", "in_area_and_not_removed"])
+                w.writerows(sorted(placed, key=lambda r: (r[6] != "yes", r[3] or "", r[4] or "")))
         if unlisted:
             print(f"  note: types not in the '{where['note_unless_in']}' list, drawn as "
                   f"'{L['name']}' or its pipeline (check data/layers.json): "
@@ -2479,6 +2761,8 @@ def build_map(season, sites, site_all, site_year, win, pdfs: dict, logo: str, ou
                                    r.nj_class]
                   for r in have.itertuples()},
         "extraLayers": extra_layers or [],
+        # group name -> {"info", "infoLink"}: the "i" button beside a group in the Layers menu
+        "groupInfo": data_layer_groups(),
         # site_id -> [[season, geomean], ...] for the popup trend chart
         "trend": {int(sid): [[int(y), _num(gm)] for y, gm in zip(g.year, g.geomean) if np.isfinite(gm)]
                   for sid, g in site_year.sort_values("year").groupby("site_id")},

@@ -78,7 +78,36 @@
     "  style.radius (0.4 = 40%), changing smoothly between the two zooms (12 = scale bar about 1 mile,",
     "  16 = about 500 ft) and staying at the nearer value beyond them.",
     "in_list / not_in_list can name several lists, e.g. [\"green_grey_types\", \"green_roof_types\"].",
-    "style.shape_weight: outline width for a layer's shapes, when it should differ from its points' border (style.weight)."
+    "style.shape_weight: outline width for a layer's shapes, when it should differ from its points' border (style.weight).",
+    "groups (top level): {group name: {\"info\": [lines], \"info_link\": page}} adds an \"i\" button beside that",
+    "  group's name in the Layers menu (the Green Infrastructure group uses it to explain all its layers).",
+    "map can also use {\"join\": [field, {\"value\": text}, ...], \"sep\": \", \"} (the parts that have a value, joined,",
+    "  e.g. street and city), {\"regex\": pattern, \"field\": field} (the first group the pattern finds, e.g. the",
+    "  address after the comma in Hoboken's names), and \"if\": a filter the feature must pass for that field",
+    "  to be filled (e.g. no practice size for cisterns).",
+    "format can also be year (2016, \"project approved in 2017\" -> 2017, \"2019?\" -> 2019?).",
+    "locate (in a source): finds each feature's county and municipality for files that have only a town",
+    "  name (Rutgers' green infrastructure). \"name\": the layer field with the town name; \"shapes\" and \"points\":",
+    "  files with county / municipality fields. The town name is used when it names exactly one New Jersey",
+    "  municipality (or one in the county the point lies in); otherwise the shape the point is in, else the",
+    "  most common place among its \"neighbors\" nearest points (within \"max_m\" meters). Each run lists the",
+    "  results in tables/<layer id>_places.csv.",
+    "move (in a source): [{\"where\": filter, \"to\": [latitude, longitude]}] puts matching features at",
+    "move_file (in a source): the name of a CSV in data/ with corrected locations, e.g.",
+    "  green_infrastructure/jersey_city_gi_locations.csv. Columns lat and lon give the location; set_<field>",
+    "  (optional) replaces that field of the source file (e.g. set_street_address fixes a typo); note is",
+    "  ignored; every other column names a field of the source file that must match (blank = any).",
+    "  Easier to edit in Excel than move. Rows that match nothing are reported by each run.",
+    "  corrected coordinates (Jersey City's two projects at 1 Bowers St).",
+    "spread_overlaps_m (in a source): points on exactly the same spot are moved this many meters apart",
+    "  onto a small circle, so each can be seen and clicked.",
+    "merge_rank (in a source) and merge_duplicates (in the layer): the same project listed by two sources",
+    "  with a merge_rank is shown once. Two features are the same when they lie within \"within_m\" meters",
+    "  and their \"address\" fields start with the same number (or, without numbers, lie within \"close_m\"",
+    "  meters and have the same title). The one with more popup fields filled in is kept; on a tie, the",
+    "  lower merge_rank. Each run lists them in tables/<layer id>_merged_duplicates_left_out.csv.",
+    "complete / built_date set to null in a source turns off the layer's status check for that source",
+    "  (the New Jersey green infrastructure files have no status)."
   ],
   "layers": [
     {
@@ -658,7 +687,7 @@
     },
     {
       "id": "gi_vegetated",
-      "group": "Green Infrastructure (NYC)",
+      "group": "Green Infrastructure",
       "name": "Vegetated Green Infrastructure",
       "files": [
         "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
@@ -684,6 +713,12 @@
         "_status": "Status",
         "_built": "Constructed",
         "project_na": "Project",
+        "address": "Address",
+        "size": "Size",
+        "drainage_area": "Drainage area",
+        "land_use": "Land use",
+        "installed": "Year installed",
+        "approved": "Year approved",
         "nyc_waters": "Waterbody",
         "outfall": "Outfall"
       },
@@ -694,6 +729,9 @@
           "ROWRG": "Right-of-way rain garden",
           "ROWSGS": "Right-of-way stormwater greenstreet",
           "ROWEB": "Right-of-way enhanced bioretention"
+        },
+        "land_use": {
+          "Civic/ Public": "Civic/Public"
         }
       },
       "complete": {
@@ -729,11 +767,205 @@
       },
       "minZoom": 12,
       "on": false,
-      "only": "complete"
+      "only": "complete",
+      "format": {
+        "size": "sqft",
+        "drainage_area": "sqft",
+        "installed": "year",
+        "approved": "year"
+      },
+      "sources": [
+        {
+          "_note": "Rutgers Cooperative Extension Water Resources Program's Green Infrastructure Project Database (statewide; used with permission, December 2026; refreshed by refresh_data.py when Rutgers edits it). Projects named \"(removed)\" are left out. The file has only a town name (\"City\", sometimes a neighborhood like Colonia), so \"locate\" finds each project's county and municipality and \"where\" keeps the portal's New Jersey area (tables/<layer id>_places.csv lists what was found). Size of practice is left out for cisterns, whose unit (gallons or square feet) isn't stated.",
+          "files": [
+            "green_infrastructure/rutgers_nj_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/rutgers_nj_gi*.geojson": "Rutgers Water Resources Program"
+          },
+          "map": {
+            "asset_type": "LID_Practice",
+            "project_na": "Project_Name",
+            "address": {
+              "join": [
+                "Street_1",
+                "City"
+              ]
+            },
+            "size": {
+              "from": "Size_of_Practice",
+              "if": {
+                "field": "LID_Practice",
+                "not_equals": "Cistern/Rain Barrel"
+              }
+            },
+            "drainage_area": "Size_of_Area_Drained",
+            "land_use": "Land_Use_Type",
+            "installed": "Year_Installed",
+            "city": "City"
+          },
+          "locate": {
+            "name": "city",
+            "shapes": [
+              {
+                "file": "disadvantaged_communities/NJ_Overburdened_Communities*.geojson",
+                "county": "COUNTY",
+                "municipality": "NAME"
+              }
+            ],
+            "points": [
+              {
+                "file": "sewers_stormwater/NJ_MS4_Outfalls*.geojson",
+                "county": "COUNTY",
+                "municipality": "MUNICIPALITY",
+                "ignore": [
+                  "0"
+                ]
+              }
+            ],
+            "neighbors": 7,
+            "max_m": 3000
+          },
+          "where": [
+            {
+              "field": "project_na",
+              "not_contains": "(removed)"
+            },
+            {
+              "any": [
+                {
+                  "field": "county",
+                  "in_list": "nj_counties"
+                },
+                {
+                  "all": [
+                    {
+                      "field": "county",
+                      "equals": "Passaic"
+                    },
+                    {
+                      "field": "municipality",
+                      "in_list": "nj_passaic_municipalities"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [Rutgers Cooperative Extension Water Resources Program](data-sources.html#green-infrastructure), used with permission",
+          "merge_rank": 1
+        },
+        {
+          "_note": "Jersey City Office of Sustainability: Green Infrastructure Projects (data.jerseycitynj.gov, last updated July 2019). Five projects staff could not confirm are left out. Locations the city's file lacks or gets wrong (16 projects with no coordinates, and the two projects at 1 Bowers St, which it puts on one spot) come from jersey_city_gi_locations.csv (move_file), which also fixes two addresses. Year of install is cut down to the year; where the city gives only the year a project was approved (\"project approved in 2016\"), the popup says Year approved instead. Size of practice is left out for practices with a cistern, whose size is in gallons (the city's 600 \"sq ft\" cistern at City Hall, the 10,000-gallon cistern at 375 Fifth Street).",
+          "files": [
+            "green_infrastructure/jersey_city_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/jersey_city_gi*.geojson": "Jersey City"
+          },
+          "map": {
+            "asset_type": "lid_practice",
+            "project_na": "project_name",
+            "address": {
+              "join": [
+                "street_address",
+                {
+                  "value": "Jersey City"
+                }
+              ]
+            },
+            "size": {
+              "from": "size_of_practice_sq_ft",
+              "if": {
+                "field": "lid_practice",
+                "not_contains": "cistern"
+              }
+            },
+            "drainage_area": "size_of_drainage_area_sq_ft",
+            "land_use": "land_use",
+            "installed": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "not_contains": "approved"
+              }
+            },
+            "approved": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "contains": "approved"
+              }
+            }
+          },
+          "where": [
+            {
+              "field": "project_na",
+              "not_in": [
+                "Myneni Towers",
+                "3224 John F. Kennedy Blvd",
+                "3671 Kennedy Blvd",
+                "512 Quantum Sound",
+                "338 Paterson Plank Rd"
+              ]
+            }
+          ],
+          "move_file": "green_infrastructure/jersey_city_gi_locations.csv",
+          "spread_overlaps_m": 5,
+          "values": {
+            "asset_type": {
+              "RightOfWay Bioswale": "Right-of-Way Bioswale",
+              "Porous (Permeable) Pavement": "Permeable Pavement",
+              "Bioretention Systems": "Bioretention System"
+            }
+          },
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [Jersey City Office of Sustainability](data-sources.html#green-infrastructure) (2019)",
+          "merge_rank": 2
+        },
+        {
+          "_note": "City of Hoboken: Right of Way Green Infrastructure (existing), from the city's ArcGIS Online layer (last edited November 2022). The city's proposed projects are not shown: they can't be checked and may not be built. The address is the part of Name after the comma (\"Rain Garden, 4th and Washington SE Corner\").",
+          "files": [
+            "green_infrastructure/hoboken_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/hoboken_gi*.geojson": "City of Hoboken"
+          },
+          "map": {
+            "asset_type": "GI_Type",
+            "address": {
+              "join": [
+                {
+                  "regex": ",\\s*(.+)$",
+                  "field": "Name"
+                },
+                {
+                  "value": "Hoboken"
+                }
+              ]
+            }
+          },
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [City of Hoboken](data-sources.html#green-infrastructure)",
+          "merge_rank": 3
+        }
+      ],
+      "merge_duplicates": {
+        "_note": "The same project listed by two of the New Jersey sources is shown once (see the notes in _help).",
+        "within_m": 150,
+        "close_m": 15,
+        "address": "address",
+        "project": "project_na"
+      },
+      "_note": "NYC DEP's finished practices (the files above; refreshed monthly by refresh_data.py), plus New Jersey's from Rutgers, Jersey City and Hoboken (sources). The New Jersey files have no status, so every practice in them counts as finished."
     },
     {
       "id": "gi_green_roofs",
-      "group": "Green Infrastructure (NYC)",
+      "group": "Green Infrastructure",
       "name": "Green Roofs",
       "_note": "Every roof in The Nature Conservancy's green roof file (mapped from 2016 aerial imagery), plus NYC DEP's finished green roofs (the types in the green_roof_types list) that aren't already in it. A DEP roof counts as already in it when it's on the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). TNC roofs are drawn as their outlines, or as a point while too small to see; DEP roofs as points. When a DEP roof of another type (Rooftop Farm, Combined Blue/Green Roof) duplicates a TNC roof, the TNC roof takes that type as its title. TNC's data is licensed CC BY-NC-SA 4.0: keep the credit line and the citations on the Data Disclosures & Sources page.",
       "title": "roof_type",
@@ -746,7 +978,11 @@
         "_built": "Constructed",
         "project": "Project",
         "waterbody": "Waterbody",
-        "outfall": "Outfall"
+        "outfall": "Outfall",
+        "drainage_area": "Drainage area",
+        "land_use": "Land use",
+        "installed": "Year installed",
+        "approved": "Year approved"
       },
       "values": {
         "borough": {
@@ -755,12 +991,18 @@
           "MN": "Manhattan",
           "QN": "Queens",
           "SI": "Staten Island"
+        },
+        "land_use": {
+          "Civic/ Public": "Civic/Public"
         }
       },
       "format": {
         "address": "title",
         "area": "sqft",
-        "share": "fraction_pct"
+        "share": "fraction_pct",
+        "drainage_area": "sqft",
+        "installed": "year",
+        "approved": "year"
       },
       "sources": [
         {
@@ -845,6 +1087,79 @@
             ]
           },
           "as_points": true
+        },
+        {
+          "_note": "Jersey City Office of Sustainability: Green Infrastructure Projects (data.jerseycitynj.gov, last updated July 2019). Five projects staff could not confirm are left out. Locations the city's file lacks or gets wrong (16 projects with no coordinates, and the two projects at 1 Bowers St, which it puts on one spot) come from jersey_city_gi_locations.csv (move_file), which also fixes two addresses. Year of install is cut down to the year; where the city gives only the year a project was approved (\"project approved in 2016\"), the popup says Year approved instead. Size of practice is left out for practices with a cistern, whose size is in gallons (the city's 600 \"sq ft\" cistern at City Hall, the 10,000-gallon cistern at 375 Fifth Street).",
+          "files": [
+            "green_infrastructure/jersey_city_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/jersey_city_gi*.geojson": "Jersey City"
+          },
+          "map": {
+            "roof_type": "lid_practice",
+            "project": "project_name",
+            "address": {
+              "join": [
+                "street_address",
+                {
+                  "value": "Jersey City"
+                }
+              ]
+            },
+            "area": {
+              "from": "size_of_practice_sq_ft",
+              "if": {
+                "field": "lid_practice",
+                "not_contains": "cistern"
+              }
+            },
+            "drainage_area": "size_of_drainage_area_sq_ft",
+            "land_use": "land_use",
+            "installed": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "not_contains": "approved"
+              }
+            },
+            "approved": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "contains": "approved"
+              }
+            }
+          },
+          "where": [
+            {
+              "field": "roof_type",
+              "in_list": "green_roof_types"
+            },
+            {
+              "field": "project",
+              "not_in": [
+                "Myneni Towers",
+                "3224 John F. Kennedy Blvd",
+                "3671 Kennedy Blvd",
+                "512 Quantum Sound",
+                "338 Paterson Plank Rd"
+              ]
+            }
+          ],
+          "move_file": "green_infrastructure/jersey_city_gi_locations.csv",
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [Jersey City Office of Sustainability](data-sources.html#green-infrastructure) (2019)",
+          "values": {
+            "roof_type": {
+              "Green roof": "Green Roof",
+              "Green roof and Detention System": "Green Roof and Detention System"
+            }
+          },
+          "format": {
+            "area": "sqft"
+          }
         }
       ],
       "only": "complete",
@@ -872,7 +1187,7 @@
     },
     {
       "id": "gi_green_grey",
-      "group": "Green Infrastructure (NYC)",
+      "group": "Green Infrastructure",
       "name": "Green-Grey Infrastructure",
       "files": [
         "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
@@ -894,6 +1209,12 @@
         "_status": "Status",
         "_built": "Constructed",
         "project_na": "Project",
+        "address": "Address",
+        "size": "Size",
+        "drainage_area": "Drainage area",
+        "land_use": "Land use",
+        "installed": "Year installed",
+        "approved": "Year approved",
         "nyc_waters": "Waterbody",
         "outfall": "Outfall"
       },
@@ -904,6 +1225,9 @@
           "ROWRG": "Right-of-way rain garden",
           "ROWSGS": "Right-of-way stormwater greenstreet",
           "ROWEB": "Right-of-way enhanced bioretention"
+        },
+        "land_use": {
+          "Civic/ Public": "Civic/Public"
         }
       },
       "complete": {
@@ -939,12 +1263,206 @@
       },
       "minZoom": 12,
       "on": false,
-      "only": "complete"
+      "only": "complete",
+      "format": {
+        "size": "sqft",
+        "drainage_area": "sqft",
+        "installed": "year",
+        "approved": "year"
+      },
+      "sources": [
+        {
+          "_note": "Rutgers Cooperative Extension Water Resources Program's Green Infrastructure Project Database (statewide; used with permission, December 2026; refreshed by refresh_data.py when Rutgers edits it). Projects named \"(removed)\" are left out. The file has only a town name (\"City\", sometimes a neighborhood like Colonia), so \"locate\" finds each project's county and municipality and \"where\" keeps the portal's New Jersey area (tables/<layer id>_places.csv lists what was found). Size of practice is left out for cisterns, whose unit (gallons or square feet) isn't stated.",
+          "files": [
+            "green_infrastructure/rutgers_nj_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/rutgers_nj_gi*.geojson": "Rutgers Water Resources Program"
+          },
+          "map": {
+            "asset_type": "LID_Practice",
+            "project_na": "Project_Name",
+            "address": {
+              "join": [
+                "Street_1",
+                "City"
+              ]
+            },
+            "size": {
+              "from": "Size_of_Practice",
+              "if": {
+                "field": "LID_Practice",
+                "not_equals": "Cistern/Rain Barrel"
+              }
+            },
+            "drainage_area": "Size_of_Area_Drained",
+            "land_use": "Land_Use_Type",
+            "installed": "Year_Installed",
+            "city": "City"
+          },
+          "locate": {
+            "name": "city",
+            "shapes": [
+              {
+                "file": "disadvantaged_communities/NJ_Overburdened_Communities*.geojson",
+                "county": "COUNTY",
+                "municipality": "NAME"
+              }
+            ],
+            "points": [
+              {
+                "file": "sewers_stormwater/NJ_MS4_Outfalls*.geojson",
+                "county": "COUNTY",
+                "municipality": "MUNICIPALITY",
+                "ignore": [
+                  "0"
+                ]
+              }
+            ],
+            "neighbors": 7,
+            "max_m": 3000
+          },
+          "where": [
+            {
+              "field": "project_na",
+              "not_contains": "(removed)"
+            },
+            {
+              "any": [
+                {
+                  "field": "county",
+                  "in_list": "nj_counties"
+                },
+                {
+                  "all": [
+                    {
+                      "field": "county",
+                      "equals": "Passaic"
+                    },
+                    {
+                      "field": "municipality",
+                      "in_list": "nj_passaic_municipalities"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [Rutgers Cooperative Extension Water Resources Program](data-sources.html#green-infrastructure), used with permission",
+          "merge_rank": 1
+        },
+        {
+          "_note": "Jersey City Office of Sustainability: Green Infrastructure Projects (data.jerseycitynj.gov, last updated July 2019). Five projects staff could not confirm are left out. Locations the city's file lacks or gets wrong (16 projects with no coordinates, and the two projects at 1 Bowers St, which it puts on one spot) come from jersey_city_gi_locations.csv (move_file), which also fixes two addresses. Year of install is cut down to the year; where the city gives only the year a project was approved (\"project approved in 2016\"), the popup says Year approved instead. Size of practice is left out for practices with a cistern, whose size is in gallons (the city's 600 \"sq ft\" cistern at City Hall, the 10,000-gallon cistern at 375 Fifth Street).",
+          "files": [
+            "green_infrastructure/jersey_city_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/jersey_city_gi*.geojson": "Jersey City"
+          },
+          "map": {
+            "asset_type": "lid_practice",
+            "project_na": "project_name",
+            "address": {
+              "join": [
+                "street_address",
+                {
+                  "value": "Jersey City"
+                }
+              ]
+            },
+            "size": {
+              "from": "size_of_practice_sq_ft",
+              "if": {
+                "field": "lid_practice",
+                "not_contains": "cistern"
+              }
+            },
+            "drainage_area": "size_of_drainage_area_sq_ft",
+            "land_use": "land_use",
+            "installed": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "not_contains": "approved"
+              }
+            },
+            "approved": {
+              "from": "year_of_install",
+              "if": {
+                "field": "year_of_install",
+                "contains": "approved"
+              }
+            }
+          },
+          "where": [
+            {
+              "field": "project_na",
+              "not_in": [
+                "Myneni Towers",
+                "3224 John F. Kennedy Blvd",
+                "3671 Kennedy Blvd",
+                "512 Quantum Sound",
+                "338 Paterson Plank Rd"
+              ]
+            }
+          ],
+          "move_file": "green_infrastructure/jersey_city_gi_locations.csv",
+          "spread_overlaps_m": 5,
+          "values": {
+            "asset_type": {
+              "RightOfWay Bioswale": "Right-of-Way Bioswale",
+              "Porous (Permeable) Pavement": "Permeable Pavement",
+              "Bioretention Systems": "Bioretention System"
+            }
+          },
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [Jersey City Office of Sustainability](data-sources.html#green-infrastructure) (2019)",
+          "merge_rank": 2
+        },
+        {
+          "_note": "City of Hoboken: Right of Way Green Infrastructure (existing), from the city's ArcGIS Online layer (last edited November 2022). The city's proposed projects are not shown: they can't be checked and may not be built. The address is the part of Name after the comma (\"Rain Garden, 4th and Washington SE Corner\").",
+          "files": [
+            "green_infrastructure/hoboken_gi*.geojson"
+          ],
+          "file_labels": {
+            "green_infrastructure/hoboken_gi*.geojson": "City of Hoboken"
+          },
+          "map": {
+            "asset_type": "GI_Type",
+            "address": {
+              "join": [
+                {
+                  "regex": ",\\s*(.+)$",
+                  "field": "Name"
+                },
+                {
+                  "value": "Hoboken"
+                }
+              ]
+            }
+          },
+          "complete": null,
+          "built_date": null,
+          "credit": "Data: [City of Hoboken](data-sources.html#green-infrastructure)",
+          "merge_rank": 3
+        }
+      ],
+      "merge_duplicates": {
+        "_note": "The same project listed by two of the New Jersey sources is shown once (see the notes in _help).",
+        "within_m": 150,
+        "close_m": 15,
+        "address": "address",
+        "project": "project_na"
+      },
+      "_note": "NYC DEP's finished practices (the files above; refreshed monthly by refresh_data.py), plus New Jersey's from Rutgers, Jersey City and Hoboken (sources). The New Jersey files have no status, so every practice in them counts as finished."
     },
     {
       "id": "gi_pipeline",
-      "group": "Green Infrastructure (NYC)",
-      "name": "Pipeline Projects",
+      "group": "Green Infrastructure",
+      "name": "Pipeline Projects (NYC)",
       "files": [
         "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Point_Layer)_*.json",
         "green_infrastructure/NYC_Green_Infrastructure_*/DEP_Green_Infrastructure_(Porous_Pavement_Right_of_Way_Practices)_*.json",
@@ -1140,7 +1658,7 @@
     }
   ],
   "lists": {
-    "_note": "Green infrastructure asset types (the asset_type field), sorted into the map layers. Anything in green_grey_types is drawn as Green-Grey Infrastructure; finished ones in green_roof_types go to Green Roofs (unfinished ones stay in Pipeline Projects); everything else, including types not listed anywhere, is drawn as Vegetated Green Infrastructure. vegetated_types only documents the choices: the build prints a note for any type in neither list. nj_counties and nj_passaic_municipalities set which New Jersey features are kept (all of these counties, plus these Passaic County municipalities, named as in NJDEP's files).",
+    "_note": "Green infrastructure asset types (the asset_type field: NYC DEP's asset_type, Rutgers' and Jersey City's LID practice, Hoboken's GI_Type), sorted into the map layers. Anything in green_grey_types is drawn as Green-Grey Infrastructure; finished ones in green_roof_types go to Green Roofs (unfinished ones stay in Pipeline Projects); everything else, including types not listed anywhere, is drawn as Vegetated Green Infrastructure. vegetated_types only documents the choices: the build prints a note for any type in neither list. nj_counties and nj_passaic_municipalities set which New Jersey features are kept (all of these counties, plus these Passaic County municipalities, named as in NJDEP's files).",
     "vegetated_types": [
       "ROWB",
       "ROWEB",
@@ -1159,12 +1677,27 @@
       "Other area reduction technique",
       "Multiple GI Components",
       "Multiple GI Components Detention",
-      "Multiple Assets"
+      "Multiple Assets",
+      "Bioretention/Rain Garden",
+      "Bioswale",
+      "Naturalization",
+      "Other",
+      "Planted Area",
+      "RightOfWay Bioswale",
+      "Bioretention Systems",
+      "Downspout Disconnect and Planter Boxes",
+      "Enhanced Tree Pits"
     ],
     "green_roof_types": [
       "Green Roof",
       "Combined Blue/Green Roof",
-      "Rooftop Farm"
+      "Rooftop Farm",
+      "Green Roof and Detention System",
+      "Detention Basin and Green Roof",
+      "Cistern and Green Roof",
+      "Green Roof, Detention Basin, Permeable Pavers",
+      "Green Roof, Rainwater Detention Tank, Bioswales",
+      "Green Roof, Pervious Coverage, and Retention System"
     ],
     "green_grey_types": [
       "ROW Infiltration Basin with Concrete Top",
@@ -1192,7 +1725,14 @@
       "Rainwater Harvesting",
       "Stormwater Gallery",
       "Media Filter",
-      "ROW Median Non-Vegetated"
+      "ROW Median Non-Vegetated",
+      "Cistern/Rain Barrel",
+      "Permeable Pavement",
+      "Porous (Permeable) Pavement",
+      "Green-Grey Tank",
+      "Retention Basin",
+      "Stormwater Detention",
+      "Detention Basin and Pervious Pavers"
     ],
     "nj_counties": [
       "Hudson",
@@ -1215,5 +1755,25 @@
       "Clifton City",
       "Passaic City"
     ]
+  },
+  "groups": {
+    "_note": "Text for the \"i\" button beside a group's name in the Layers menu (same format as a layer's \"info\").",
+    "Green Infrastructure": {
+      "info": [
+        "Green infrastructure uses plants, soil and porous surfaces to soak up or hold rainwater before it reaches the sewers. These layers show practices that are already built:",
+        "- **Vegetated Green Infrastructure:** practices with plants and soil, such as bioswales, rain gardens, planted areas and tree pits.",
+        "- **Green Roofs:** roofs covered with plants (including Jersey City projects that combine a green roof with other practices, such as a detention tank).",
+        "- **Green-Grey Infrastructure:** practices without plants that let rainwater soak into the ground or store it, such as porous pavement, infiltration basins, cisterns and underground tanks.",
+        "- **Pipeline Projects (NYC):** NYC DEP projects still in design or under construction.",
+        "**New York City:** NYC DEP's Green Infrastructure Map, which DEP updates monthly; the portal checks for a new version every day. The Green Roofs layer adds The Nature Conservancy's map of NYC green roofs, made from 2016 aerial photos. For this portal, those roofs are drawn as outlines (or as squares when too small to see), some are labeled with NYC DEP's roof type, and NYC DEP roofs already in that map are left out.",
+        "**New Jersey:** combined from three sources, because no statewide inventory is published:",
+        "- Rutgers Cooperative Extension Water Resources Program's Green Infrastructure Project Database, used with permission and checked for updates every day.",
+        "- The City of Hoboken's right-of-way green infrastructure (last updated 2022). Proposed projects are not shown.",
+        "- Jersey City's list of green infrastructure projects (last updated 2019). SWIM staff located the 16 projects the list has no location for. For many projects the list gives only the year the city approved the project, shown as Year approved.",
+        "A project listed by both Rutgers and Jersey City is shown once, using whichever record has more information.",
+        "**Limitations:** the New Jersey layers are not comprehensive. They mostly show projects by Rutgers and its partners, Hoboken and Jersey City; green infrastructure built by other towns, counties, agencies and private developers is largely missing. Sizes are as reported by each source, and a few Jersey City projects that share an address are drawn slightly apart."
+      ],
+      "info_link": "data-sources.html#green-infrastructure"
+    }
   }
 }

@@ -20,8 +20,9 @@ Results entered in the master sheet automatically appear on the map the next mor
 | `templates/assets/` | SWIM branding: `swim-logo.png` (banner and chart footers), `swim-emblem.png` (browser-tab icon) and `fonts/` (Poppins, used in the charts; free under the SIL Open Font License, see `OFL-LICENSE.txt`). |
 | `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Disclosures & Sources page. See [Map layers](#map-layers). |
 | `tools/fetch_flood_layers.py` | Downloads the flood map layers into `data/flooding/` (see [Flooding](#flooding)). |
+| `refresh_data.py` | Run by the daily job before the build: downloads a new copy of the Rutgers and NYC DEP green infrastructure data into `data/green_infrastructure/` when the publisher has updated it, moves the earlier copy into `data/green_infrastructure/Old/`, and sends an alert listing what changed (see [The daily update](#the-daily-update)). `data/refresh_state.json` records which version is in the repository. |
 | `requirements.txt` | Python packages the script needs. |
-| `.github/workflows/update-map.yml` | The daily job: download the sheet → run the script → publish the site. |
+| `.github/workflows/update-map.yml` | The daily job: refresh the green infrastructure data → download the sheet → run the script → publish the site. |
 | `status.json` | Written by the daily job: latest sample date, sample count and site count. A new commit means new data arrived. |
 | `.gitignore` | Keeps the workbook and generated files out of the repository. |
 
@@ -87,16 +88,46 @@ New sites only need a row on the Information tab (with coordinates) and a matchi
 Ubuntu 24.04. However, GitHub starts scheduled runs late when it's busy, and for this repository 
 that has meant 5–20 hours late (most runs started in the afternoon or evening instead of the scheduled time):
 
-1. Downloads the sheet as .xlsx, using `CWQT_SHEET_ID`. (Optional: a repository *variable*
+1. Runs `python refresh_data.py`, which checks whether two publishers that update often have changed
+   their green infrastructure data since the copy in `data/`: Rutgers' Green Infrastructure Project
+   Database (the service's last-edit date) and NYC DEP's four green infrastructure datasets on NYC Open
+   Data (each dataset's "data updated" date). If one has, it downloads the new copy, checks it (the
+   feature count matches what the publisher reports, the expected fields are there, and it isn't less
+   than half the size of the old copy), moves the old copy into `data/green_infrastructure/Old/` (Rutgers'
+   as `rutgers_nj_gi_YYYYMMDD.geojson`, dated by Rutgers' last edit; DEP's whole dated folder), puts the
+   new one in its place and updates that source's Last Updated and Retrieved dates in
+   `data/data_sources.csv`. It also compares the new copy with the old one (new, removed and changed
+   records, matched by OBJECTID for Rutgers and `asset_id` for DEP) and adds the comparison to the top of
+   `data/green_infrastructure/Old/CHANGE_LOG.md`. The map never uses anything in a folder named `Old`. If not,
+   or if anything goes wrong (site down, a download that fails the checks), the existing copy is used and
+   the run continues; the reason is printed in this step's log. `python refresh_data.py --check` only
+   reports what would be downloaded; `--force` downloads both even if unchanged.
+2. Downloads the sheet as .xlsx, using `CWQT_SHEET_ID`. (Optional: a repository *variable*
    `CWQT_SHEET_URL` adds the sheet's link to the Data Disclosures & Sources page. Without it, no
    link is shown, so the sheet's address stays private.)
-2. Runs `python cwqt_visualize.py --out build`.
-3. Copies the public files to `site/` and deploys them to GitHub Pages. If GitHub can't find the
+3. Runs `python cwqt_visualize.py --out build`.
+4. Copies the public files to `site/` and deploys them to GitHub Pages. If GitHub can't find the
    uploaded site right away ("No artifacts named github-pages were found"), it waits 90 seconds and
    tries once more.
-4. Commits `status.json` if the data changed. If 45 days pass with no commit (e.g. off-season), it
+5. Commits `status.json` if the data changed, together with any green infrastructure files step 1
+   downloaded (and `data/refresh_state.json` and `data/data_sources.csv`), so the repository always has
+   the latest copy; the commit message then ends with "refreshed …". If 45 days pass with no commit (e.g. off-season), it
    makes an empty "keep-alive" commit instead, because GitHub pauses scheduled jobs in repositories
    with no commits for 60 days.
+6. **Alerts** (`python refresh_data.py --alert`): if step 1 downloaded anything, opens a GitHub issue,
+   "New green infrastructure data: …", with what changed and the map's green infrastructure totals.
+   If step 1 had a problem, it opens a "Green infrastructure refresh problem" issue instead (only one
+   while it's open, so a lasting problem doesn't send one a day). GitHub emails new issues to:
+   - everyone **watching** the repository: on the repository's page, **Watch** → *All Activity*, or
+     *Custom* → *Issues*. GitHub turns watching on for whoever created the repository.
+   - anyone named in the repository *variable* `CWQT_ALERT_ASSIGNEES` (Settings → Secrets and variables
+     → Actions → Variables): GitHub usernames separated by commas, e.g. `your-username,a-colleague`. They're
+     assigned the issue, which emails them even if they don't watch the repository. They need access to
+     the repository.
+
+   The emails come from notifications@github.com, so they need email turned on in GitHub (your picture
+   → Settings → Notifications → "Watching" and "Participating" → Email), and Issues turned on for the
+   repository (Settings → General → Features → Issues). Close each issue once it's read.
 
 **Update now:** Actions → *Update CWQT map* → **Run workflow**.
 
@@ -113,6 +144,20 @@ Open the failed run → `update` job to see the error, then check:
 | Fails in "deploy" with "No artifacts named github-pages were found" | A temporary GitHub problem: the upload worked, but GitHub couldn't find it yet. The workflow retries once after 90 seconds; if both tries fail, the next run usually works (or press **Run workflow**). |
 | Fails in "deploy" with another message | Settings → Pages → Source must be **GitHub Actions**. |
 | No runs at all for weeks | The schedule was paused. Open Actions → *Update CWQT map* → **Enable workflow**. |
+
+### If a refresh fails
+A refresh problem never stops the map: it keeps the copy in `data/`. The "Green infrastructure refresh
+problem" issue (and the refresh step's log) says which source and why:
+
+| Message | Likely cause / fix |
+|---|---|
+| ConnectionError, Timeout, HTTPError 5xx | The publisher's site was briefly down. Usually fixes itself on the next run; close the issue. |
+| HTTPError 404 / "doesn't say when it was last edited" | The publisher moved or replaced the dataset. Find its new address (Rutgers: the ArcGIS item in the Rutgers row of `data/data_sources.csv`; DEP: the "Green Infrastructure" map on NYC Open Data) and update `RUTGERS["layer"]` or `NYC_GI["datasets"]` at the top of `refresh_data.py`. |
+| "missing expected field(s)" | The publisher renamed columns. Update the field names in `data/layers.json` (and `required_fields` in `refresh_data.py`). |
+| "far fewer than the … in the current copy" / "but the publisher reports" | A half-finished update at the publisher's end; it usually fixes itself. If the smaller layer is right, run `python refresh_data.py --force` on your computer and commit the result. |
+
+To undo an update, move the copy from `Old/` back (renaming it to the current name) and set the
+source's date in `data/refresh_state.json` back to that copy's date.
 
 GitHub occasionally retires old versions of the actions used in the workflow (`actions/checkout`,
 `setup-python`, …). Warnings about this appear as "annotations" on a run. Updating the version
@@ -134,7 +179,7 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | The small time-series chart in site popups | `sparkline` in `templates/map.html` |
 | Chart descriptions and page text on the charts page | `templates/charts.html` |
 | The disclosures on the Data Disclosures & Sources page | `templates/data-sources.html` |
-| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Dates written as `2025-12-18` show as "December 18, 2025", `2019-07` as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run). A row with only a source name, like "New Jersey green infrastructure coming soon…", shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here. |
+| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Dates written as `2025-12-18` show as "December 18, 2025", `2019-07` as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
 | The logo | Replace `templates/assets/swim-logo.png`. The script trims empty transparent margins automatically, so any version of the logo works. It's used in the banner and in every chart's footer. |
 | The browser-tab icon (favicon) | Replace `templates/assets/swim-emblem.png`, ideally a square PNG with a transparent background, 512 px or larger. The script makes all the sizes browsers need (`favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`), so there's nothing to convert. |
 | Chart fonts and colors | `templates/assets/fonts/` (Poppins), plus `INK`, `SERIES`, etc. in the CONFIGURATION section of `cwqt_visualize.py`. The footer text on each chart is `CHART_FOOTER`. |
@@ -224,10 +269,10 @@ Besides the CWQT sites, the map's Layers menu offers the datasets in `data/`:
 | Flooding | Stormwater Flooding (NYC) | any zoom | light purple (4 in–1 ft deep) and darker purple (1 ft or deeper), see-through |
 | Flooding | FEMA 100-Year Flood Zone | any zoom | light blue, see-through |
 | Flooding | Future 100-Year Flood Zone (climate-adjusted) | any zoom | dark blue, see-through, drawn under the FEMA layer so the extra area shows |
-| Green Infrastructure (NYC) | Vegetated Green Infrastructure (finished) | ~1-mile zoom (12) | solid green squares and shapes, darker green border |
-| Green Infrastructure (NYC) | Green Roofs (The Nature Conservancy, plus NYC DEP's finished green roofs) | ~1-mile zoom (12) | solid green with a black border: TNC roofs as outlines (squares while too small to see), DEP roofs as squares |
-| Green Infrastructure (NYC) | Green-Grey Infrastructure (finished) | ~1-mile zoom (12) | solid grayish-green squares and shapes |
-| Green Infrastructure (NYC) | Pipeline Projects (in design or construction, both kinds) | ~1-mile zoom (12) | hollow squares and hatched shapes, dashed outline |
+| Green Infrastructure | Vegetated Green Infrastructure (finished; NYC DEP, plus New Jersey from Rutgers, Jersey City and Hoboken) | ~1-mile zoom (12) | solid green squares and shapes, darker green border |
+| Green Infrastructure | Green Roofs (The Nature Conservancy, plus NYC DEP's finished green roofs and 14 Jersey City projects with green roofs) | ~1-mile zoom (12) | solid green with a black border: TNC roofs as outlines (squares while too small to see), the others as squares |
+| Green Infrastructure | Green-Grey Infrastructure (finished; NYC DEP, plus New Jersey as above) | ~1-mile zoom (12) | solid grayish-green squares and shapes |
+| Green Infrastructure | Pipeline Projects (NYC) (in design or construction, both kinds) | ~1-mile zoom (12) | hollow squares and hatched shapes, dashed outline |
 | Disadvantaged Communities | NJ Overburdened Communities | any zoom | black outline, see-through black hatching |
 | Disadvantaged Communities | NYS Disadvantaged Communities | any zoom | black outline, see-through black hatching |
 
@@ -237,7 +282,9 @@ any feature shows its details (for labs, the `address` if it's filled in, then o
 from `lab_contacts`, which is written as `Lab Manager: Name; Lab Tech: Name`, then a globe icon and
 "Website" link from `website`, if there is one). The flood layers can't
 be clicked (so outfalls, sites and other features under them still can); each has an "i" button next
-to its checkbox instead, which opens a box explaining the layer. Each point layer is drawn as one picture rather than one
+to its checkbox instead, which opens a box explaining the layer. The Green Infrastructure group has an
+"i" button beside its name, explaining all four of its layers, where their data comes from and their
+limitations; its text is under `groups` near the end of `data/layers.json`. Each point layer is drawn as one picture rather than one
 marker per point, and only what's on screen is drawn, so even the 17,000 green infrastructure
 features stay fast: with all three green infrastructure layers on at zoom 12 the map uses about 13 MB of
 memory, versus about 2 MB with only the CWQT sites and labs (the green roofs add little: about 800 points). If that feels slow on phones, raise
@@ -347,7 +394,57 @@ The vegetated, green-grey and pipeline layers read all four DEP files in `data/g
   left out, such as the 1899-12-30 placeholder some Regulated Projects use for "no date". Set by
   `built_date`.
 
-**Green Roofs.** The `gi_green_roofs` layer combines two sources:
+**New Jersey.** The vegetated and green-grey layers add three New Jersey sources (`sources` in their
+entries), sorted with the same lists (the New Jersey practice types are at the end of each list):
+- **Rutgers** (`data/green_infrastructure/rutgers_nj_gi.geojson`): Rutgers Cooperative Extension Water
+  Resources Program's Green Infrastructure Project Database, projects Rutgers has supported with design
+  assistance or funding since 2005. Rutgers gave permission (December 2026) to show it, with credit:
+  each popup has a credit line, and the Data Sources page has its row. Refreshed automatically (see [The
+  daily update](#the-daily-update)). Projects named "(removed)" are left out. The file has only a free-text
+  town ("City", sometimes a neighborhood such as Colonia or Hills of Troy), so `locate` finds each
+  project's county and municipality: the town name when it names one New Jersey municipality (or one of
+  several in the county the point is in, e.g. Springfield in Union County), otherwise the NJ Overburdened
+  Communities block group it falls in, else its nearest NJDEP MS4 outfalls. Then the usual `nj_counties` /
+  `nj_passaic_municipalities` filter keeps the portal's area: 146 of 435 projects (December 2026). Each
+  run lists every project and where it was placed in `tables/gi_vegetated_places.csv` (and
+  `gi_green_grey_places.csv`). The town name comes first because location alone can put a project near a
+  town line in the wrong town (80 Riveredge Rd, Lincoln Park, Morris County, is nearest Wayne's outfalls).
+- **Hoboken** (`hoboken_gi.geojson`): the city's Right of Way Green Infrastructure (existing), 35 sites
+  (last edited November 2022). The proposed projects are left out on purpose: they can't be checked and may
+  never be built. The popup title is the type; the address is the part of the name after the comma.
+- **Jersey City** (`jersey_city_gi.geojson`): the city's Green Infrastructure Projects list (2019), 37
+  projects. Five are left out because staff couldn't confirm them (Myneni Towers, 3224 John F. Kennedy
+  Blvd, 3671 Kennedy Blvd, 512 Quantum Sound, 338 Paterson Plank Rd, in the source's `where`).
+  **Corrected locations** are in `data/green_infrastructure/jersey_city_gi_locations.csv` (`move_file`),
+  which you can edit in Excel: the 16 projects the city's file has no coordinates for (located by SWIM
+  staff, December 2026) and the two projects at 1 Bowers St, which the file puts on one spot. A row
+  matches a project by `street_address` (and `lid_practice`, where filled in) exactly as the city's file
+  writes it; `lat` / `lon` give the location; `set_street_address` (optional) replaces the address shown
+  (used for "620 Palisave Avenue" → 620 Palisade Avenue, the long Grand Street address → 686 Grand
+  Street, and 202 Merseles → 202 Merseles Street). Each run notes rows that match nothing. The three
+  projects the file puts at City Hall are drawn 5 m apart (`spread_overlaps_m`).
+  Jersey City's practice names are sorted with the same lists: projects that include a green roof
+  (plain "Green Roof" or combined, e.g. "Detention Basin and Green Roof", "Cistern and Green Roof") are in
+  Green Roofs (14 in all); "Retention Basin", "Stormwater Detention" and "Detention Basin and Pervious
+  Pavers" are green-grey; "Enhanced Tree Pits" is vegetated. Most of the 16 are developments approved by
+  the city's zoning or planning board (their summaries give case numbers) and are marked "pending
+  information" in the city's file.
+- **Popups** for all three: the practice type as the title, then Project, Address, Size, Drainage area,
+  Land use and Year installed (or **Year approved**, for Jersey City projects whose file says only
+  "project approved in 2016"), as available, and a credit line. Sizes are in square feet as reported;
+  practice size is left out for anything with a cistern, whose size is in gallons (one of Rutgers' is
+  265 gallons; Jersey City's 375 Fifth Street cistern is 10,000). Years are cut down to the year
+  ("project approved in 2017" -> 2017); an uncertain year in Jersey City's file stays uncertain ("2019?").
+- **Overlap.** A project in both Rutgers' and Jersey City's files is shown once (`merge_rank` and
+  `merge_duplicates`): same address number within 150 m. The record with more popup fields filled in is
+  kept; on a tie, Rutgers' (it's kept up to date and has project links). December 2026: Arlington Park's
+  rain garden and PS 5's porous pavement, both kept from Rutgers (PS 5's downspout planter boxes, only in
+  Jersey City's file, stay). Listed each run in `tables/<layer>_merged_duplicates_left_out.csv`.
+- The New Jersey files have no status, so their practices count as finished; the Pipeline Projects layer
+  is NYC only, so it's named "Pipeline Projects (NYC)". The charts page's green infrastructure chart stays
+  NYC only (it reads only the DEP files).
+
+**Green Roofs.** The `gi_green_roofs` layer combines two sources (plus Jersey City's 14 projects with green roofs):
 - **The Nature Conservancy (TNC):** every roof in `data/green_infrastructure/TNC_GreenRoofData…geojson`,
   *Green Roofs Footprints for New York City* (Treglia et al. 2018, version 1.0.0, from Zenodo), whatever
   its size. TNC mapped the roofs from 2016 aerial imagery, so roofs built since then aren't in it. The
@@ -385,7 +482,7 @@ update the version, year and DOI in all three places.
 | `data/cwqt/` | `CWQT_Partner_Labs.geojson` (partner labs) and `CWQT_Sites_GoogleMyMap.csv` (each site's "See raw data" link) |
 | `data/sewers_stormwater/` | NYC outfalls, NJ CSO and MS4 outfalls, NYC combined sewer drainage areas |
 | `data/flooding/` | the NYC stormwater flood map, FEMA flood zones (NYC and NJ), the future flood zones (NYC 2080s, NJ CAFE, NJ inland +3 ft) and FloodNet sensors |
-| `data/green_infrastructure/` | the DEP green infrastructure download (a dated folder of four files) and The Nature Conservancy's green roofs (`TNC_GreenRoofData2016_20180917.geojson`) |
+| `data/green_infrastructure/` | the DEP green infrastructure download (a dated folder of four files, replaced automatically when DEP updates), The Nature Conservancy's green roofs (`TNC_GreenRoofData2016_20180917.geojson`), and New Jersey's: `rutgers_nj_gi.geojson` (replaced automatically when Rutgers updates), `hoboken_gi.geojson`, `jersey_city_gi.geojson` and `jersey_city_gi_locations.csv` (corrected Jersey City locations). `Old/` holds the earlier DEP and Rutgers copies and `CHANGE_LOG.md`, written by `refresh_data.py`; the map ignores it |
 | `data/disadvantaged_communities/` | NJ Overburdened Communities and NYS Disadvantaged Communities |
 
 File patterns in `layers.json` include the folder (e.g. `flooding/nj_cafe_4ft_*.geojson`). If a file is
@@ -398,7 +495,8 @@ about 1 m and simplifying outlines. Not counting the flood maps, the ~165 MB of 
 (about 1.3 MB compressed, which is how browsers download them); the flood maps add about 15 MB (3.5 MB
 compressed), downloaded only when a flood layer is checked.
 
-**Updating a dataset.** Replace the file in its `data/` folder with the new download. File names in
+**Updating a dataset.** The DEP and Rutgers green infrastructure files update themselves (see [The
+daily update](#the-daily-update)). For the others, replace the file in its `data/` folder with the new download. File names in
 `layers.json` use `*` (e.g. `sewers_stormwater/NYC_Citywide_Outfalls_*.json`), so a newly dated file is picked up
 automatically. If two files match, the newest name wins, so delete the old one. Then update the
 file's dates in `data/data_sources.csv`.
@@ -409,7 +507,11 @@ into several layers, as the Active/Historic labs do), `style.icon` (draw an icon
 `style.shape` (`"square"`), `style.hatch`, `style.zoom_scale`, `complete` / `built_date` (see above),
 `as_points`, `credit`, `skip_duplicates_of` (see Green Roofs above), and `sources` /
 `map` / `format` (several files in one layer, renaming and formatting their fields, as the outfalls
-and disadvantaged communities layers do), and `info` (an "i" box, as the flood layers have). Add the new source to `data/data_sources.csv` too. Files must be GeoJSON in
+and disadvantaged communities layers do), and `info` (an "i" box, as the flood layers have; `groups`
+gives a whole group one). For files with only a town name, rough coordinates or overlapping sources there
+are `locate`, `move`, `move_file`, `spread_overlaps_m` and `merge_rank` / `merge_duplicates` (see New Jersey under
+[Green infrastructure](#green-infrastructure)); `map` can also `join` fields (street and city) or take
+part of one with `regex`. Add the new source to `data/data_sources.csv` too. Files must be GeoJSON in
 latitude/longitude, like NYC Open Data's GeoJSON exports. Shapefiles and KML files need converting
 first, e.g. at <https://mapshaper.org>: drop in the file (for a shapefile, all of its parts: `.shp`,
 `.shx`, `.dbf` and `.prj`), then Export → GeoJSON. While there:

@@ -60,6 +60,8 @@
               background: var(--surface); color: var(--brand); font: 700 12px/1 Georgia, "Times New Roman", serif; cursor: pointer; }
   .info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--brand); color: #fff; }
   .info-btn:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  /* the same button beside a group's name (layers.json "groups"), pushed to the right edge */
+  .layer-group > summary .group-info { margin-left: auto; font-weight: 700; }
   /* The box the "i" button opens */
   .info-pop { position: fixed; z-index: 2000; top: calc(var(--banner-h) + 12px); left: 50%; transform: translateX(-50%);
               width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - var(--banner-h) - 32px); overflow-y: auto;
@@ -888,6 +890,8 @@
     `<label class="opt"><input type="checkbox" id="${id}"${checked ? " checked" : ""}>${esc(label)}</label>`;
 
   const GROUPS = [...new Set(EXTRA.map(l => l.group))];
+  // "i" text for a whole group (layers.json "groups"), shown beside the group's name
+  const GROUP_INFO = D.groupInfo || {};
   const main = D.layers.map((l, i) => [l, i]).filter(([l]) => !l.earlier);
   const earlier = D.layers.map((l, i) => [l, i]).filter(([l]) => l.earlier);
   let html = `
@@ -905,7 +909,7 @@
     </details>
     ${GROUPS.map((gname, gi) => `
     <details class="layer-group">
-      <summary>${chev}<input type="checkbox" class="group-check" id="group-${gi}" aria-label="Show all ${esc(gname)} layers" title="Turn all of these layers on or off">${esc(gname)}</summary>
+      <summary>${chev}<input type="checkbox" class="group-check" id="group-${gi}" aria-label="Show all ${esc(gname)} layers" title="Turn all of these layers on or off">${esc(gname)}${GROUP_INFO[gname] ? `<button class="info-btn group-info" type="button" data-info-group="${gi}" aria-expanded="false" aria-controls="info-pop" aria-label="About the ${esc(gname)} layers" title="About these layers">i</button>` : ""}</summary>
       <div class="group-body">
         ${EXTRA.map((l, i) => [l, i]).filter(([l]) => l.group === gname).map(([l, i]) =>
           (l.info ? `<div class="opt-row">${check(`extra-${i}`, l.name, false)}<button class="info-btn" type="button" data-info="${i}" aria-expanded="false" aria-controls="info-pop" aria-label="About ${esc(l.name)}" title="About this layer">i</button></div>`
@@ -983,7 +987,8 @@
   const infoPop = document.getElementById("info-pop");
   let infoFrom = null;                                        // the "i" button that opened the box
   function openInfo(i, from) {
-    const meta = EXTRA[i];
+    // a layer's box (its index in EXTRA), or a group's: {name, info, infoLink}
+    const meta = typeof i === "number" ? EXTRA[i] : i;
     if (infoFrom) infoFrom.setAttribute("aria-expanded", "false");
     document.getElementById("info-title").textContent = meta.name;
     // The info text is written (and escaped) by the script from layers.json
@@ -1002,7 +1007,11 @@
     const b = e.target.closest(".info-btn");
     if (!b) return;
     e.preventDefault();
-    if (!infoPop.hidden && infoFrom === b) closeInfo(false); else openInfo(Number(b.dataset.info), b);
+    if (!infoPop.hidden && infoFrom === b) { closeInfo(false); return; }
+    if (b.dataset.infoGroup !== undefined) {
+      const gname = GROUPS[Number(b.dataset.infoGroup)];
+      openInfo({ name: gname, ...GROUP_INFO[gname] }, b);
+    } else openInfo(Number(b.dataset.info), b);
   });
   document.getElementById("info-close").addEventListener("click", () => closeInfo(true));
   document.addEventListener("click", e => {
