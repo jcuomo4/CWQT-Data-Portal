@@ -7,17 +7,17 @@
   },
   "nyc_dep_gi": {
     "publisher_updated": {
-      "df32-vzax": "2026-11-03T00:00:00Z",
-      "n7f2-dyvt": "2026-11-03T00:00:00Z",
-      "drep-uzs7": "2026-11-03T00:00:00Z",
-      "fm4z-qud6": "2026-11-03T00:00:00Z"
+      "df32-vzax": "2026-12-02T19:30:14Z",
+      "n7f2-dyvt": "2026-12-02T19:32:49Z",
+      "drep-uzs7": "2026-12-02T19:33:59Z",
+      "fm4z-qud6": "2026-12-02T19:33:33Z"
     },
-    "downloaded": "2026-11-03T00:00:00Z",
+    "downloaded": "2026-12-21T17:04:33Z",
     "features": {
-      "Point_Layer": 16014,
+      "Point_Layer": 16047,
       "Porous_Pavement_Right_of_Way_Practices": 845,
       "Medians": 24,
-      "Regulated_Projects": 223
+      "Regulated_Projects": 236
     }
   }
 }
