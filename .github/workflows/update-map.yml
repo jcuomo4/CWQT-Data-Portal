@@ -9,9 +9,10 @@ on:
   workflow_dispatch: {}   # adds a "Run workflow" button for manual updates
 
 permissions:
-  contents: write   # to commit status.json (also keeps the schedule from being paused)
+  contents: write   # to commit status.json and refreshed data (also keeps the schedule from being paused)
   pages: write      # to publish the site
   id-token: write   # required by the Pages deploy action
+  issues: write     # to send the alert when new green infrastructure data is downloaded (see the last step)
 
 concurrency:
   group: pages
@@ -34,14 +35,26 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Refresh green infrastructure data (Rutgers and NYC DEP) if the publishers updated it
+        # Asks each publisher when its data last changed and downloads a new copy into data/ only when
+        # it's newer than the one in the repository (see refresh_data.py). The earlier copy moves to
+        # data/green_infrastructure/Old/. Problems are reported here but never stop the map from being
+        # built: the existing copy is used instead.
+        continue-on-error: true
+        run: python refresh_data.py
+
       - name: Download the sheet and build the map and charts
+        id: build
         env:
           CWQT_SHEET_ID: ${{ secrets.CWQT_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           # Optional: the master sheet's link to show on the Data Disclosures & Sources page.
           # Leave the repository variable unset to keep the sheet's address private.
           CWQT_SHEET_URL: ${{ vars.CWQT_SHEET_URL }}
-        run: python cwqt_visualize.py --out build
+        # The output is also saved to build.log, for the layer totals in the alert.
+        run: |
+          set -o pipefail
+          python cwqt_visualize.py --out build 2>&1 | tee build.log
 
       - name: Choose what gets published
         # Only these files go on the public website. The workbook, CSV tables and
@@ -78,18 +91,34 @@ jobs:
 
       - name: Record new data / keep the schedule active
         # GitHub pauses scheduled workflows after 60 days without a commit.
-        # This commits status.json whenever new data arrives, and an empty
+        # This commits status.json whenever new data arrives, plus any green infrastructure files
+        # refresh_data.py downloaded (so the repository always holds the latest copy), and an empty
         # "keep-alive" commit if 45 days pass without one (e.g. off-season).
         run: |
           cp build/status.json status.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add status.json
+          git add -A data/
           age_days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
           if ! git diff --cached --quiet; then
-            git commit -m "Data updated: $(python -c "import json;d=json.load(open('status.json'));print(d['data_through'], d['samples'], 'samples')")"
+            msg="Data updated: $(python -c "import json;d=json.load(open('status.json'));print(d['data_through'], d['samples'], 'samples')")"
+            if [ -f refresh_summary.txt ]; then msg="$msg; refreshed $(cat refresh_summary.txt)"; fi
+            git commit -m "$msg"
           elif [ "$age_days" -ge 45 ]; then
             git commit --allow-empty -m "Keep scheduled update active"
           fi
           git push
 
+      - name: Alert by email when new green infrastructure data was downloaded (or a refresh failed)
+        # Opens a GitHub issue listing what changed (new, removed and changed records); GitHub emails
+        # it to everyone watching the repository and to the people in the repository variable
+        # CWQT_ALERT_ASSIGNEES (GitHub usernames, separated by commas), who are assigned the issue.
+        # A refresh problem opens one issue, and no more while that one is open.
+        if: ${{ !cancelled() && (hashFiles('refresh_report.md') != '' || hashFiles('refresh_problems.md') != '') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEES: ${{ vars.CWQT_ALERT_ASSIGNEES }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: python refresh_data.py --alert
