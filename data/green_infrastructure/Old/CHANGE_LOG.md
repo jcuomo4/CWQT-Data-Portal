@@ -2,6 +2,19 @@
 
 Written by refresh_data.py each time it downloads a new copy of a layer (newest first). The copies replaced are in this folder.
 
+## December 22, 2026
+
+#### NYC DEP green infrastructure
+DEP last updated its data on December 2, 2026 (the copy replaced was downloaded December 21, 2026).
+
+**Point Layer:** 16,047 → 16,047 features (0 new, 0 removed, 0 changed)
+
+**Porous Pavement Right of Way Practices:** 845 → 845 features (0 new, 0 removed, 0 changed)
+
+**Medians:** 24 → 24 features (0 new, 0 removed, 0 changed)
+
+**Regulated Projects:** 236 → 236 features (0 new, 0 removed, 0 changed)
+
 ## December 21, 2026
 
 #### NYC DEP green infrastructure
