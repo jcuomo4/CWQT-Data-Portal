@@ -21,8 +21,9 @@ Results entered in the master sheet automatically appear on the map the next mor
 | `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Disclosures & Sources page. See [Map layers](#map-layers). |
 | `tools/fetch_flood_layers.py` | Downloads the flood map layers into `data/flooding/` (see [Flooding](#flooding)). |
 | `refresh_data.py` | Run by the daily job before the build: downloads a new copy of the Rutgers and NYC DEP green infrastructure data into `data/green_infrastructure/` when the publisher has updated it, moves the earlier copy into `data/green_infrastructure/Old/`, and sends an alert listing what changed (see [The daily update](#the-daily-update)). `data/refresh_state.json` records which version is in the repository. |
+| `rainfall.py` | Downloads PRISM rainfall for each site and sampling day, and stores it in `data/rainfall/`. `cwqt_visualize.py` runs it by itself (see [Rainfall](#rainfall)). |
 | `requirements.txt` | Python packages the script needs. |
-| `.github/workflows/update-map.yml` | The daily job: refresh the green infrastructure data → download the sheet → run the script → publish the site. |
+| `.github/workflows/update-map.yml` | The daily job: refresh the green infrastructure data → download the sheet → get any missing rainfall → run the script → publish the site. |
 | `status.json` | Written by the daily job: latest sample date, sample count and site count. A new commit means new data arrived. |
 | `.gitignore` | Keeps the workbook and generated files out of the repository. |
 
@@ -52,9 +53,9 @@ every site matches.
   - The criteria are `NJ_CRITERIA` in the CONFIGURATION section.
 - **Regular season** = May 1 – Oct 5. Seasonal statistics use only these samples. Winter and
   post-season samples appear in the "Latest 30 days" layer but not in seasonal geomeans.
-- **Wet weather** = at least 0.25" of rain at Central Park on the sampling day plus the 2 days
-  before. Precipitation text is cleaned up first: "Trace" counts as 0, and "0.45 (3.2 snow)" counts
-  as 0.45.
+- **Wet weather** = at least 0.25" of rain at the site in the 72 hours ending at 8am on the sampling
+  day, from PRISM (since December 2026; before that, Central Park's calendar-day totals). See
+  [Rainfall](#rainfall).
 - **Lab/field splits and duplicates** recorded in Notes are **not** averaged in: the portal uses only
   the main (primary) result, like the GeoMean tabs (since December 2026). Averaging is still built in
   and can be switched back on: set `AVERAGE_SPLITS = True` in the CONFIGURATION section (or run with
@@ -62,6 +63,40 @@ every site matches.
   ("Average the values"), e.g. a result of 20 with "Lab Split = 40" counts as 30. The script reads the
   many ways splits are written ("<10 (lab split)", "Lab Split: 75", "183 (1:10 PM Field Split)",
   "41 (lab duplicate)", …), and each run prints how many samples have one.
+
+### Rainfall
+Each sample uses the rain that fell **at its own site**, from [PRISM](https://prism.oregonstate.edu)
+(PRISM Group, Oregon State University), which estimates daily rainfall on an ~800 m grid from rain
+gauges and radar. `rainfall.py` downloads it and keeps it in
+`data/rainfall/prism_rainfall_by_sample.csv`, with one row per site and sampling date back to October
+2011.
+
+- **A PRISM day is the 24 hours ending at 8am** (12:00 UTC, so 7am in winter). `rain_day_0` is the rain
+  from 8am the day before to 8am on the sampling day, `rain_day_1` the 24 hours before that, and so on
+  to `rain_day_6`. The 72-hour total is the first three added together.
+- **Why 8am.** Samples are taken at about 9:40am on average. The calendar-day totals used before counted
+  about 14 hours of rain that fell after the sample. Checked against hourly rain at Central Park on 290
+  sampling dates since 2013, they got the wet or dry label wrong for 16% of samples, while totals ending
+  at 8am got 1% wrong.
+- **"Recovery after rain"** (chart 4) uses all seven days: the last one with at least 0.25" of rain.
+- **New samples.** PRISM publishes a day's rain about two days later. Until then, a new sample uses the
+  sheet's Central Park columns (calendar days), or shows as having no rainfall if they're blank. The
+  next daily run after PRISM publishes replaces it.
+- **Revisions.** PRISM revises each day for up to six months. Each sample's rain is downloaded again
+  9, 62 and 367 days after the sampling date, just after the service below reloads PRISM's revised
+  values, and then left alone.
+- **If a site's coordinates change** in the sheet, its rain is downloaded again for the new location. New
+  sites need nothing extra.
+- **Where it's read from.** The Iowa Environmental Mesonet (Iowa State University) serves PRISM one point
+  at a time, free and with no key: <https://mesonet.agron.iastate.edu/json/prism.py?help>. PRISM's own
+  download service only sends files of the whole country.
+- **Terms.** PRISM data may be freely reproduced and distributed if the PRISM Group, its web address and
+  the date of access are clearly stated. That's the second footer line on the rainfall charts, and the
+  Rainfall entries on the Data Disclosures & Sources page. Keep them.
+- **For reference,** `tables/rainfall_by_sample.csv` (in the output folder, not published) lists every
+  sample's rainfall, its source, and the Central Park total from the sheet.
+- The definition (`RAIN_DAYS`, `WET_WEATHER_INCHES`) is in the CONFIGURATION section of
+  `cwqt_visualize.py`; the download settings are at the top of `rainfall.py`.
 
 ### What the script expects in the sheet
 Columns are found **by their header names**, so moving or inserting columns is fine.
@@ -76,9 +111,12 @@ Columns are found **by their header names**, so moving or inserting columns is f
   - `Notes` (lab splits and QC notes);
   - `NJ SWQS Classification` (NJ DEP class in popups, e.g. `SE1`, `SE2`, `FW2-NT/SE1`);
   - the seven precipitation columns, `Day of Collection Precipitation (Thursday)`,
-    `Previous Day Precipitation (Wednesday)`, `Previous Tuesday Precipitation`, … (wet/dry weather).
+    `Previous Day Precipitation (Wednesday)`, `Previous Tuesday Precipitation`, … (Central Park; the
+    backup until PRISM has a new sample's rainfall, and kept for reference). "Trace" counts as 0, and
+    "0.45 (3.2 snow)" as 0.45.
 
-New sites only need a row on the Information tab (with coordinates) and a matching Site ID in Data.
+New sites only need a row on the Information tab (with coordinates, which also give them their
+rainfall) and a matching Site ID in Data.
 
 ---
 
@@ -105,19 +143,24 @@ that has meant 5–20 hours late (most runs started in the afternoon or evening 
 2. Downloads the sheet as .xlsx, using `CWQT_SHEET_ID`. (Optional: a repository *variable*
    `CWQT_SHEET_URL` adds the sheet's link to the Data Disclosures & Sources page. Without it, no
    link is shown, so the sheet's address stays private.)
-3. Runs `python cwqt_visualize.py --out build`.
+3. Runs `python cwqt_visualize.py --out build`. This first downloads rainfall for any samples that
+   don't have it yet or are due for PRISM's revisions (see [Rainfall](#rainfall)); most days there's
+   nothing to download. If that fails, the run continues with what's stored.
 4. Copies the public files to `site/` and deploys them to GitHub Pages. If GitHub can't find the
    uploaded site right away ("No artifacts named github-pages were found"), it waits 90 seconds and
    tries once more.
 5. Commits `status.json` if the data changed, together with any green infrastructure files step 1
    downloaded (and `data/refresh_state.json` and `data/data_sources.csv`), so the repository always has
-   the latest copy; the commit message then ends with "refreshed …". If 45 days pass with no commit (e.g. off-season), it
+   the latest copy; the commit message then ends with "refreshed …". New rainfall in `data/rainfall/` is
+   committed the same way ("rainfall updated"). If 45 days pass with no commit (e.g. off-season), it
    makes an empty "keep-alive" commit instead, because GitHub pauses scheduled jobs in repositories
    with no commits for 60 days.
 6. **Alerts** (`python refresh_data.py --alert`): if step 1 downloaded anything, opens a GitHub issue,
    "New green infrastructure data: …", with what changed and the map's green infrastructure totals.
    If step 1 had a problem, it opens a "Green infrastructure refresh problem" issue instead (only one
-   while it's open, so a lasting problem doesn't send one a day). GitHub emails new issues to:
+   while it's open, so a lasting problem doesn't send one a day). `python rainfall.py --alert` does the
+   same with a "Rainfall update problem" issue, if samples still have no PRISM rainfall 10 days after they
+   were taken. GitHub emails new issues to:
    - everyone **watching** the repository: on the repository's page, **Watch** → *All Activity*, or
      *Custom* → *Issues*. GitHub turns watching on for whoever created the repository.
    - anyone named in the repository *variable* `CWQT_ALERT_ASSIGNEES` (Settings → Secrets and variables
@@ -159,6 +202,26 @@ problem" issue (and the refresh step's log) says which source and why:
 To undo an update, move the copy from `Old/` back (renaming it to the current name) and set the
 source's date in `data/refresh_state.json` back to that copy's date.
 
+### If the rainfall update fails
+This never stops the map either: stored rainfall is kept, and new samples use the sheet's Central Park
+columns until it works again. The reason is in the log of the "Download the sheet and build…" step (a line
+starting "WARNING rainfall") and, after 10 days, in a "Rainfall update problem" issue:
+
+| Message | Likely cause / fix |
+|---|---|
+| URLError, TimeoutError, HTTPError 429 or 5xx, "gave up after 3 failed requests" | The service was down or busy. Usually fixes itself on the next run. |
+| HTTPError 404 / "isn't in the expected form" | The service moved or changed. Check <https://mesonet.agron.iastate.edu/json/prism.py?help> and update `SERVICE` or `fetch()` in `rainfall.py`. If it's gone for good, NOAA's Regional Climate Centers also serve PRISM by point, on a coarser 4 km grid (`https://data.rcc-acis.org/GridData`, grid 21). |
+| "asked for grid cell … but got …" | The service answered for a neighboring grid cell; that answer isn't used. Fixes itself on the next run. |
+| "couldn't be read" | The CSV in `data/rainfall/` was damaged. The run downloads it all again (about 10–15 minutes), or restore it from the file's History on GitHub. |
+
+To download everything again (e.g. after PRISM releases a new version), run
+`python rainfall.py CWQT_Master_Data_Sheet.xlsx --force` on your computer and commit the CSV. `--check`
+only reports what would be downloaded.
+
+The "Check that the rainfall service answers" step of each daily run (`python rainfall.py --test`) asks for
+one stored value and compares it, so a problem shows up even in winter, when no rainfall is due. A failure
+there doesn't stop anything; look into it if it lasts more than a few days.
+
 GitHub occasionally retires old versions of the actions used in the workflow (`actions/checkout`,
 `setup-python`, …). Warnings about this appear as "annotations" on a run. Updating the version
 numbers in the `uses:` lines fixes them.
@@ -179,7 +242,7 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | The small time-series chart in site popups | `sparkline` in `templates/map.html` |
 | Chart descriptions and page text on the charts page | `templates/charts.html` |
 | The disclosures on the Data Disclosures & Sources page | `templates/data-sources.html` |
-| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Dates written as `2025-12-18` show as "December 18, 2025", `2019-07` as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
+| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Full dates show as "12/18/25", whether they're written as `2025-12-18`, `12/18/2025` or `12/18/25` (Excel changes them when it saves the file); `2019-07` shows as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run), and `[from rainfall file]` the rainfall dates (latest sampling date with PRISM rainfall, and the last download). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
 | The logo | Replace `templates/assets/swim-logo.png`. The script trims empty transparent margins automatically, so any version of the logo works. It's used in the banner and in every chart's footer. |
 | The browser-tab icon (favicon) | Replace `templates/assets/swim-emblem.png`, ideally a square PNG with a transparent background, 512 px or larger. The script makes all the sizes browsers need (`favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`), so there's nothing to convert. |
 | Chart fonts and colors | `templates/assets/fonts/` (Poppins), plus `INK`, `SERIES`, etc. in the CONFIGURATION section of `cwqt_visualize.py`. The footer text on each chart is `CHART_FOOTER`. |
@@ -190,7 +253,7 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | Which waterbodies count as creeks, bays or major rivers in the "recovery after rain" chart | `WATERBODY_GROUPS` and `SITE_GROUP_OVERRIDES` in the CONFIGURATION section of `cwqt_visualize.py` |
 | Which green infrastructure types count as vegetated, green-grey or green roofs, and their colors | the `lists` and each layer's `style` in `data/layers.json`. See [Green infrastructure](#green-infrastructure). |
 | The feedback email address | the `mailto:` link of the "Provide Feedback" button in `templates/charts.html` and in `templates/data-sources.html` |
-| Thresholds, categories, season dates | the CONFIGURATION section of `cwqt_visualize.py` (used by the charts *and* the map) |
+| Thresholds, categories, season dates, the wet weather definition | the CONFIGURATION section of `cwqt_visualize.py` (used by the charts *and* the map) |
 
 Words in double curly braces in the templates (e.g. `{{DATA}}`, `{{N_SITES}}`) are filled in by the
 script. Keep them where you want those values to appear.
@@ -484,6 +547,7 @@ update the version, year and DOI in all three places.
 | `data/flooding/` | the NYC stormwater flood map, FEMA flood zones (NYC and NJ), the future flood zones (NYC 2080s, NJ CAFE, NJ inland +3 ft) and FloodNet sensors |
 | `data/green_infrastructure/` | the DEP green infrastructure download (a dated folder of four files, replaced automatically when DEP updates), The Nature Conservancy's green roofs (`TNC_GreenRoofData2016_20180917.geojson`), and New Jersey's: `rutgers_nj_gi.geojson` (replaced automatically when Rutgers updates), `hoboken_gi.geojson`, `jersey_city_gi.geojson` and `jersey_city_gi_locations.csv` (corrected Jersey City locations). `Old/` holds the earlier DEP and Rutgers copies and `CHANGE_LOG.md`, written by `refresh_data.py`; the map ignores it |
 | `data/disadvantaged_communities/` | NJ Overburdened Communities and NYS Disadvantaged Communities |
+| `data/rainfall/` | `prism_rainfall_by_sample.csv`: PRISM rainfall for each site and sampling date (not a map layer), written by `rainfall.py`. See [Rainfall](#rainfall) |
 
 File patterns in `layers.json` include the folder (e.g. `flooding/nj_cafe_4ft_*.geojson`). If a file is
 put in the wrong folder, the script still finds it (it searches the other folders too).
@@ -542,6 +606,7 @@ Options:
 | `--average-splits` | Average lab/field splits recorded in Notes with the main result (off by default; see `AVERAGE_SPLITS`). |
 | `--ignore-splits` | Use only the main result, even if `AVERAGE_SPLITS` is `True`. |
 | `--site-pngs` | Also save each site's three charts as PNGs (`…_geomean.png`, `…_samples.png` and `…_rainfall.png`). |
+| `--no-rain-update` | Don't download rainfall; use only what's stored in `data/rainfall/` (e.g. when offline). |
 | `--no-map` | Skip the web pages (map, charts and data sources pages). |
 
 Outputs go to `cwqt_outputs/` (or the `--out` folder). Open `index.html` there in a browser to
@@ -589,5 +654,5 @@ Found in November 2026 in the `data/` files:
   fields are sparse (only about 12–23% of the outfalls shown have a road name, pipe material, pipe height or receiving area), and a
   few pipe heights look like feet rather than inches (1 in, 0.75 in).
 
-Fixed in October 2026: site 160's (Hackensack) positive longitude, and the 2026 rainfall, which is now
-entered, so 2026 has a wet/dry split. The script still checks for both, in case they recur.
+Fixed in October 2026: site 160's (Hackensack) positive longitude. The script still checks for this, in case
+it recurs. Rainfall no longer has to be entered by hand (see [Rainfall](#rainfall)).

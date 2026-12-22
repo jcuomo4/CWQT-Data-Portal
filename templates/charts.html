@@ -105,7 +105,8 @@
     <h3>1. Water quality over time, all sites</h3>
     <p>The top panel shows the typical (median) site's geometric mean each season; the shaded band covers
       the middle half of sites. The bottom panel shows the share of samples above the single-sample limit
-      of {{LIMIT}}, split into dry and wet weather.</p>
+      of {{LIMIT}}, split into dry and wet weather. Wet weather means at least 0.25" of rain fell at the site
+      in the 72 hours ending at 8am on the sampling day.</p>
     <figure><a href="1_program_trend.png" target="_blank" rel="noopener"><img src="1_program_trend.png" loading="lazy" alt="Line charts of the median site geometric mean and the share of samples over the limit, by season"></a></figure>
   </section>
 
@@ -119,20 +120,21 @@
 
   <section class="card" id="rain">
     <h3>3. How rainfall affects bacteria levels</h3>
-    <p>Samples are grouped by how much rain fell at Central Park on the sampling day and the two days
-      before. Heavy rain overwhelms the combined sewer system and sends sewage-contaminated overflow into
+    <p>Samples are grouped by how much rain fell at each site in the 72 hours ending at 8am on the sampling
+      day. Heavy rain overwhelms the combined sewer system and sends sewage-contaminated overflow into
       the waterways, so bacteria levels and the share of samples above {{LIMIT}} rise steadily with
-      rainfall.</p>
+      rainfall. Rainfall is the PRISM Group's estimate for each site's location
+      (<a href="data-sources.html#rainfall-data">how it's measured</a>).</p>
     <figure><a href="3_rainfall_effect.png" target="_blank" rel="noopener"><img src="3_rainfall_effect.png" loading="lazy" alt="Geometric mean and share of samples over the limit for five rainfall ranges"></a></figure>
   </section>
 
   <section class="card" id="recovery">
     <h3>4. Recovery after rain</h3>
-    <p>Samples are grouped by how many days had passed since the last day with at least 0.25" of rain at
-      Central Park. Bacteria peak the day after rain and fall over the following days. The big rivers and
-      the harbor are mostly back to normal after about two days, while creeks, canals and enclosed basins
-      take four to five. The numbers along the bottom show the share of samples above {{LIMIT}}. Rain on
-      the sampling day itself may have fallen after the sample was taken.</p>
+    <p>Samples are grouped by when at least 0.25" of rain last fell at the site within a single day, counting
+      each day from 8am to 8am. Bacteria are by far the highest when it rained in the 24 hours before 8am on
+      the sampling day, and fall over the following days. The big rivers and the harbor are mostly back to
+      normal two to three days after rain, while creeks, canals and enclosed basins take about four. The
+      numbers along the bottom show the share of samples above {{LIMIT}}.</p>
     <figure><a href="4_rain_recovery.png" target="_blank" rel="noopener"><img src="4_rain_recovery.png" loading="lazy" alt="Geometric mean by days since rain, for rivers and harbor, creeks and basins, and bays"></a></figure>
   </section>
 

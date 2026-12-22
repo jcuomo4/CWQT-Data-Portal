@@ -1,6 +1,7 @@
 section,layer,source_name,publisher,link,last_updated,retrieved
 Community Water Quality Testing Data,CWQT Water Quality,CWQT Master Data Sheet,SWIM Coalition,https://docs.google.com/spreadsheets/d/1813b2nagaxZ80xRfyMZNNKySZOitro5Nt7W4E9WNQDA/edit?pli=1&gid=1924583806#gid=1924583806,[from script],[from script]
 Community Water Quality Testing Data,Partner Laboratories,Archived CWQT Program Map,SWIM Coalition,https://www.google.com/maps/d/u/0/embed?mid=1DVw9svgMfVhw_glUYKmhPjgE5obz5C3l&ehbc=2E312F&ll=40.73182908824944%2C-74.29376965813364&z=9,2026,2026
+Rainfall,Rainfall (charts and dry/wet weather),PRISM daily precipitation [How it's used](#rainfall-data),"PRISM Group, Oregon State University",https://prism.oregonstate.edu,[from rainfall file],[from rainfall file]
 Sewers & Stormwater,Outfalls,Citywide Outfalls,NYCDEP,https://data.cityofnewyork.us/Environment/Citywide-Outfalls/8rjn-kpsh/about_data,12/18/25,11/3/26
 Sewers & Stormwater,Outfalls,Combined Sewer Overflow (CSO) for New Jersey,NJDEP Bureau of GIS,https://njogis-newjersey.opendata.arcgis.com/datasets/njdep::combined-sewer-overflow-cso-for-new-jersey/about,12/27/23,11/19/26
 Sewers & Stormwater,Outfalls,"Outfalls in New Jersey, NJDEP MS4 Inventory and Mapping",NJDEP Bureau of GIS,https://gisdata-njdep.opendata.arcgis.com/datasets/njdep::outfalls-in-new-jersey-njdep-ms4-inventory-and-mapping/about,9/23/25,11/19/26
@@ -11,7 +12,7 @@ Flooding,FEMA 100-Year Flood Zone,FEMA 1% Annual Chance Flood for New Jersey 202
 Flooding,Future 100-Year Flood Zone (climate-adjusted),Flood Plain 100yr 2080 (NYC Coastal Flood Hazard Mapper),NYC Department of City Planning,https://www.arcgis.com/home/item.html?id=4702dd91429449468c124dd9de3adb90,3/20/26,12/11/26
 Flooding,Future 100-Year Flood Zone (climate-adjusted),Tidal Climate Adjusted Flood Elevation (CAFE SLR 4ft) for New Jersey,NJDEP Bureau of GIS,https://www.arcgis.com/home/item.html?id=d5ac1d8353b946b7ab67d4bc04ae9f3c,8/14/25,12/11/26
 Flooding,Future 100-Year Flood Zone (climate-adjusted),NJ Inland Design Flood Elevation (FEMA 1% Chance Annual Flood Plus 3 Feet),Rutgers University (prepared with NJDEP),https://www.arcgis.com/home/item.html?id=3cb5ca51630743b7b3ecdb0e360c89ba,4/9/24,12/11/26
-Green Infrastructure,Green Infrastructure (NYC),DEP Green Infrastructure Map (All Layers),NYCDEP,https://data.cityofnewyork.us/Environment/DEP-Green-Infrastructure-Map-All-Layers-/h3ce-uahi,12/2/26,12/21/26
+Green Infrastructure,Green Infrastructure (NYC),DEP Green Infrastructure Map (All Layers),NYCDEP,https://data.cityofnewyork.us/Environment/DEP-Green-Infrastructure-Map-All-Layers-/h3ce-uahi,11/6/26,11/3/26
 Green Infrastructure,Green Roofs (NYC),Green Roofs Footprints for New York City [Citations & license](#green-roofs),The Nature Conservancy (Treglia et al.),https://doi.org/10.5281/zenodo.1469674,10/23/18,12/17/26
 Green Infrastructure,Green Infrastructure (NJ),RCE Water Resources Program Green Infrastructure Projects,Rutgers Cooperative Extension Water Resources Program,https://www.arcgis.com/home/item.html?id=ee423a5dd90b4ac9915162bf81054a7e,11/18/26,12/20/26
 Green Infrastructure,Green Infrastructure (Hoboken),Right of Way Green Infrastructure,City of Hoboken,https://www.arcgis.com/home/item.html?id=de7a8732d4ef4132887e7e76ded0fde8,11/2/22,12/20/26

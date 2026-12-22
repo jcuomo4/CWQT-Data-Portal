@@ -10,6 +10,7 @@ and produces maps and charts of Enterococcus results.
     python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --out figures --window-end 2026-08-31
     python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --site-pngs      # also each site's charts as PNGs
     python cwqt_visualize.py --sheet-id 1AbC...xyz     # download straight from Google Sheets
+    python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx --no-rain-update  # no rainfall downloads
 
 Download the sheet from Google Sheets with File > Download > Microsoft Excel (.xlsx).
 The web pages' look and wording live in templates/ (map.html, charts.html, cwqt.css);
@@ -28,7 +29,7 @@ Outputs (written to ./cwqt_outputs by default)
   cwqt.css                           Shared look for both pages (copied from templates/).
   1_program_trend.png                Program-wide water quality by season, wet vs dry weather
   2_waterbody_comparison.png         Recent geomean by waterbody, one dot per site
-  3_rainfall_effect.png              How results change with rainfall in the prior ~72 hours
+  3_rainfall_effect.png              How results change with rainfall in the 72 hours before (to 8am)
   4_rain_recovery.png                How bacteria fall in the days after rain, by kind of waterbody
   5_green_infrastructure.png         Green infrastructure built per year (running total), the pipeline,
                                      and the most common types (from the DEP files in data/)
@@ -37,7 +38,8 @@ Outputs (written to ./cwqt_outputs by default)
   site_timeseries.pdf                Every site, three pages each: (1) seasonal geomean by year,
                                      (2) rainfall, (3) every regular-season sample, by season
   sites/site-NNN.pdf                 The same three pages for each site on its own (linked from the map)
-  tables/*.csv                       The numbers behind every chart (open in Sheets/Excel)
+  tables/*.csv                       The numbers behind every chart (open in Sheets/Excel), and
+                                     rainfall_by_sample.csv: each sample's rainfall and its source
   data_quality_report.txt            Things in the workbook worth fixing
 
 Requirements:  pip install pandas openpyxl matplotlib
@@ -48,7 +50,9 @@ How values are treated (matches the workbook FAQ and the GeoMean tabs)
   * "<10"     -> 10      (non-detect, shown as the detection limit)
   * ">24196"  -> 24196   (above IDEXX upper limit with 10 ml dilution)
   * ">6000"   -> 6000    (same idea, other dilution)
-  * "Trace" precipitation -> 0.0 in;  "0.45 (3.2 snow)" -> 0.45 in
+  * Rainfall = PRISM's estimate for each site's location, 72 hours ending 8am on sampling day
+    (downloaded and stored by rainfall.py). The sheet's Central Park columns are the backup;
+    in those, "Trace" -> 0.0 in and "0.45 (3.2 snow)" -> 0.45 in
   * Geometric mean = exp(mean(ln(MPN)))
 """
 
@@ -73,6 +77,8 @@ from urllib.request import Request, urlopen
 import matplotlib
 import numpy as np
 import pandas as pd
+
+import rainfall
 
 matplotlib.use("Agg")  # draw to files, no window needed
 import matplotlib.pyplot as plt  # noqa: E402
@@ -101,8 +107,14 @@ COL_DATE = "Full Date"
 COL_TIME = "Sample Time"
 COL_MPN = "Most Probable Number (MPN) of Enterococcus colonies per 100 ml"
 COL_NOTES = "Notes"
-# Daily rainfall columns (inches, Central Park), most recent day first.
-# "Wet weather" = sum of the first RAIN_DAYS of these >= WET_WEATHER_INCHES.
+# Rainfall. Each sample uses PRISM's daily rainfall at its site (see rainfall.py), where a "day" is
+# the 24 hours ending 8am. "Wet weather" = the last RAIN_DAYS days (72 hours ending 8am on sampling
+# day) add up to at least WET_WEATHER_INCHES.
+RAIN_DAYS = 3
+WET_WEATHER_INCHES = 0.25
+RAIN_PERIOD = f"{RAIN_DAYS * 24} hours ending 8am on sampling day"     # how the charts say it
+# The sheet's daily rainfall columns (inches, Central Park, calendar days), most recent day first.
+# They're the backup for samples PRISM has no rainfall for yet, and are kept for reference.
 RAIN_COLS = [
     "Day of Collection Precipitation (Thursday)",
     "Previous Day Precipitation (Wednesday)",
@@ -112,8 +124,6 @@ RAIN_COLS = [
     "Previous Saturday Precipitation",
     "Previous Friday Precipitation",
 ]
-RAIN_DAYS = 3                # day of sampling + 2 previous days (~72 hours)
-WET_WEATHER_INCHES = 0.25
 
 # Water quality categories (NYC DOH primary contact, the same green/yellow/red
 # scheme used on the "30 Day GeoMean Primary Contact" tab).
@@ -419,19 +429,9 @@ def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
         has = out.split_mpn.notna() & out.mpn.notna()
         out.loc[has, "mpn"] = (out.loc[has, "mpn"] + out.loc[has, "split_mpn"]) / 2
 
-    # Rain
-    rain_cols = [c for c in RAIN_COLS if c in d.columns]
-    rain = pd.DataFrame({c: d[c].map(parse_rain) for c in rain_cols})
-    use = rain_cols[:RAIN_DAYS]
-    out["rain_in"] = rain[use].sum(axis=1, min_count=len(use))
-    out["wet"] = np.where(out.rain_in.isna(), np.nan, out.rain_in >= WET_WEATHER_INCHES)
-    # Days since the last day with >= WET_WEATHER_INCHES (0 = the sampling day itself; one more than
-    # the number of rainfall columns = none in that week). Blank if that can't be told.
-    daily = rain.to_numpy(dtype=float) if len(rain_cols) else np.full((len(out), 0), np.nan)
-    hit = daily >= WET_WEATHER_INCHES
-    first = np.where(hit.any(axis=1), hit.argmax(axis=1),
-                     np.where(~np.isnan(daily).any(axis=1), daily.shape[1], np.nan))
-    out["days_since_rain"] = np.where(np.isnan(daily).all(axis=1), np.nan, first) if daily.shape[1] else np.nan
+    # The sheet's Central Park rain, by day (add_rainfall() uses it where PRISM has nothing yet)
+    for k, c in enumerate(RAIN_COLS):
+        out[f"central_park_{k}"] = d[c].map(parse_rain) if c in d.columns else np.nan
 
     out["year"] = out.date.dt.year
     md = out.date.dt.month * 100 + out.date.dt.day
@@ -446,11 +446,9 @@ def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
     nthu = int((wd != 3).sum())
     if nthu:
         qa.append(QAIssue("Rainfall",
-            f"{nthu} samples were not collected on a Thursday, but rainfall columns are "
-            "labeled by weekday (e.g. 'Previous Day Precipitation (Wednesday)')."))
-    no_rain = out[out.rain_in.isna()].groupby("year").size()
-    for y, n in no_rain.items():
-        qa.append(QAIssue("Rainfall", f"{y}: {n} samples have no rainfall data."))
+            f"{nthu} samples were not collected on a Thursday, but the sheet's rainfall columns are "
+            "labeled by weekday (e.g. 'Previous Day Precipitation (Wednesday)'). This only matters "
+            "where those columns are used as the backup for PRISM."))
     dupe = out[out.duplicated(["site_id", "date"], keep=False)]
     if len(dupe):
         groups = dupe.groupby(["site_id", "date"]).row.apply(lambda r: "/".join(map(str, r)))
@@ -464,6 +462,54 @@ def load_samples(xlsx: Path, sites: pd.DataFrame, qa: list[QAIssue],
         qa.append(QAIssue("Lab QC notes (results kept; consider a QC-flag column)",
             f"'{note}': {len(g)} row(s), e.g. row {g.row.min()} ({g.date.min():%Y-%m-%d})."))
     return out
+
+
+def _rain_measures(daily: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """From daily rain (one row per sample, most recent day first): the total of the last RAIN_DAYS
+    days (blank unless all are known), and the days since the last day with >= WET_WEATHER_INCHES
+    (0 = the most recent day; the number of columns = none in that week; blank if that can't be told)."""
+    # rounded to hundredths, so 0.10 + 0.15 counts as 0.25 and not 0.2499999
+    total = np.round(daily[:, :RAIN_DAYS].sum(axis=1), 2)
+    hit = daily >= WET_WEATHER_INCHES
+    known = np.cumprod(~np.isnan(daily), axis=1).astype(bool)      # no gaps up to and including this day
+    first = hit.argmax(axis=1)
+    ok_hit = hit.any(axis=1) & known[np.arange(len(daily)), first]
+    since = np.where(ok_hit, first, np.where(known.all(axis=1), daily.shape[1], np.nan))
+    return total, since.astype(float)
+
+
+def add_rainfall(samples: pd.DataFrame, sites: pd.DataFrame, qa: list[QAIssue],
+                 download: bool = True) -> tuple[pd.DataFrame, rainfall.Result]:
+    """Add each sample's rainfall: rain_in (inches, RAIN_PERIOD), wet, days_since_rain and
+    rain_source: "PRISM" (at the site), or "Central Park" (the sheet's columns, calendar days) for
+    samples PRISM has nothing for yet. Blank if neither has it."""
+    res = rainfall.update(samples, sites, download=download)
+    keys = samples[["site_id", "date"]].assign(date=samples.date.dt.normalize())
+    got = keys.merge(res.store, left_on=["site_id", "date"], right_on=["site_id", "sample_date"], how="left")
+    prism = got[rainfall.RAIN_FIELDS].to_numpy(dtype=float)
+    park = samples[[f"central_park_{k}" for k in range(len(RAIN_COLS))]].to_numpy(dtype=float)
+    (p_total, p_since), (c_total, c_since) = _rain_measures(prism), _rain_measures(park)
+    use_prism, use_park = ~np.isnan(p_total), np.isnan(p_total) & ~np.isnan(c_total)
+    out = samples.copy()
+    out["rain_in"] = np.where(use_prism, p_total, c_total)
+    out["days_since_rain"] = np.where(use_prism, p_since, c_since)
+    out["wet"] = np.where(np.isnan(out.rain_in), np.nan, out.rain_in >= WET_WEATHER_INCHES)
+    out["rain_source"] = np.where(use_prism, "PRISM", np.where(use_park, "Central Park", ""))
+    out["rain_central_park_in"] = c_total          # for reference (tables/rainfall_by_sample.csv)
+
+    n = out.rain_source.value_counts()
+    print(f"  rainfall: {n.get('PRISM', 0):,} samples use PRISM at their site"
+          + (f"; {n['Central Park']:,} use the sheet's Central Park columns until PRISM has theirs"
+             if n.get("Central Park") else "")
+          + (f"; {n['']:,} have none" if n.get("") else ""))
+    for source, text in (("Central Park", "use the sheet's Central Park rainfall, because PRISM has none for "
+                                          "them (yet)"),
+                         ("", "have no rainfall, from PRISM or the sheet")):
+        g = out[out.rain_source == source]
+        for y, k in g.groupby("year").size().items():
+            last = g[g.year == y].date.max()
+            qa.append(QAIssue("Rainfall", f"{y}: {k} samples {text} (latest {last:%b %-d, %Y})."))
+    return out, res
 
 
 # =============================================================================
@@ -541,8 +587,10 @@ def verify_against_workbook(xlsx: Path, samples: pd.DataFrame) -> list[str]:
                     & (samples.year == year)]
         ytd = samples[samples.year == year]
         n_ok = n_tot = 0
+        # The year-to-date and sample-count columns have traded places before, so go by their headers
+        c_ytd = next((i for i in (2, 3) if "year to date" in str(rows[7][i]).lower()), 3)
         for r in rows[8:]:
-            sid, cnt, ytd_gm, gm30 = r[1], r[2], r[3], r[4]
+            sid, cnt, ytd_gm, gm30 = r[1], r[5 - c_ytd], r[c_ytd], r[4]
             if not isinstance(sid, (int, float)):
                 continue
             ws_ = w[w.site_id == sid]
@@ -578,6 +626,7 @@ MPN_TICKS = [10, 100, 1000, 10000]
 FONT_DIR = Path(__file__).resolve().parent / "templates" / "assets" / "fonts"
 CHART_FOOTER = "SWIM Coalition · Community Water Quality Testing"   # left side of each chart's footer
 _footer_note = ""   # set in main(): "Data through …"
+_rain_credit = ""   # set in main(): the PRISM Group's credit line, on every chart that uses rainfall
 
 
 def _style():
@@ -613,6 +662,12 @@ def _style():
     })
 
 
+def _rain_footer() -> str:
+    """The footer note for charts that use rainfall: "Data through …", then the PRISM credit on a
+    second line (one line would run into the logo)."""
+    return "\n".join(filter(None, [_footer_note, _rain_credit]))
+
+
 _LOGO_IMG = None
 
 
@@ -638,10 +693,12 @@ def _brand_footer(fig, logo_height_in=0.36, note=None):
     bb = fig.get_tightbbox(renderer)          # in inches
     fw, fh = fig.get_size_inches()
     top = bb.y0 - 0.08                         # just under the lowest element
-    note = note if note is not None else _footer_note
+    if note is None:                           # (a site chart's footer is drawn again by _fit_page)
+        note = getattr(fig, "_swim_note", _footer_note)
+    fig._swim_note = note
     note = f"{CHART_FOOTER}  ·  {note}" if note else CHART_FOOTER
     t = fig.text(bb.x0 / fw, (top - logo_height_in / 2) / fh, note, ha="left", va="center",
-                 fontsize=8, color=INK_2)
+                 fontsize=8, color=INK_2, **({"linespacing": 1.5} if "\n" in note else {}))
     fig._swim_footer = [t]                     # so _fit_page can take it off and put it back
     img = _chart_logo()
     if img is not False:
@@ -811,11 +868,10 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
     a2.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
     a2.set_ylabel(f"Samples over {SINGLE_SAMPLE_LIMIT} MPN")
     a2.set_title(f"Share of samples over the single-sample limit ({SINGLE_SAMPLE_LIMIT})", pad=28)
-    rain_txt = (f"Wet weather = ≥{WET_WEATHER_INCHES}\" of rain at Central Park on the sampling "
-                f"day and the {RAIN_DAYS - 1} days before.")
+    rain_txt = f"Wet weather = ≥{WET_WEATHER_INCHES}\" of rain at the site in the {RAIN_PERIOD}."
     no_rain = [y for y in years if pd.isna(agg.loc[y, "pct_over_dry"]) and pd.isna(agg.loc[y, "pct_over_wet"])]
     if no_rain:
-        rain_txt += f" No rainfall entered yet for {', '.join(map(str, no_rain))}."
+        rain_txt += f" No rainfall available for {', '.join(map(str, no_rain))}."
     _subtitle(a2, rain_txt)
     a2.legend(loc="upper left", ncols=3, fontsize=8.5, handlelength=1.6)
     xlabels = [f"{y}\n{int(agg.loc[y, 'n_sites'])}" for y in x]
@@ -825,7 +881,7 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
         ax_.tick_params(axis="x", labelbottom=True)
         ax_.set_xlabel("Season  (number underneath = sites with a seasonal geomean)", fontsize=8.5)
         ax_.grid(axis="x", visible=False)
-    _brand_footer(fig)
+    _brand_footer(fig, note=_rain_footer())
     fig.savefig(out)
     plt.close(fig)
 
@@ -951,7 +1007,7 @@ def chart_rainfall(season, out: Path, tables: Path):
     a1.set_xticklabels(RAIN_LABELS, fontsize=8.5)
     a1.grid(axis="x", visible=False)
     a1.set_ylabel("MPN / 100 ml (log scale)")
-    a1.set_xlabel(f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before")
+    a1.set_xlabel(f"Rain at the site, {RAIN_PERIOD}")
     a1.set_title("Bacteria levels rise with rainfall", pad=28)
     _subtitle(a1, "Dot = geometric mean; line = middle 50% of samples")
 
@@ -964,11 +1020,11 @@ def chart_rainfall(season, out: Path, tables: Path):
     a2.set_ylim(0, 100)
     a2.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}%"))
     a2.grid(axis="x", visible=False)
-    a2.set_xlabel(f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before")
+    a2.set_xlabel(f"Rain at the site, {RAIN_PERIOD}")
     a2.set_title(f"Share of samples over {SINGLE_SAMPLE_LIMIT} MPN", pad=28)
     _subtitle(a2, f"All sites, {int(s.year.min())}–{int(s.year.max())} seasons with rainfall data "
                   f"({len(s):,} samples)")
-    _brand_footer(fig)
+    _brand_footer(fig, note=_rain_footer())
     fig.savefig(out)
     plt.close(fig)
 
@@ -1035,7 +1091,7 @@ def chart_rain_recovery(season, out: Path, tables: Path):
     d = season.dropna(subset=["days_since_rain"]).copy()
     d["k"] = d.days_since_rain.astype(int)
     d["group"] = [waterbody_group(i, w) for i, w in zip(d.site_id, d.waterbody)]
-    kmax = len(RAIN_COLS)
+    kmax = rainfall.DAYS
     fig, ax = plt.subplots(figsize=(10.5, 4.8))
     _mpn_axis(ax)
     ax.set_ylim(MPN_FLOOR, 3000)
@@ -1054,7 +1110,7 @@ def chart_rain_recovery(season, out: Path, tables: Path):
     rows += [{"group": "All sites", "days_since_rain": k, "n_samples": int(r.n), "geomean": r.geomean,
               "pct_over_limit": r.pct_over} for k, r in allg.iterrows()]
     _r(pd.DataFrame(rows)).to_csv(tables / "rain_recovery.csv", index=False)
-    labels = ["Same\nday"] + [f"{k} day{'s' if k > 1 else ''}" for k in range(1, kmax)] + \
+    labels = ["Last\n24 hours"] + [f"{k} day{'s' if k > 1 else ''}\nbefore" for k in range(1, kmax)] + \
              [f"No rain\nin {kmax} days"]
     ax.set_xticks(range(kmax + 1))
     ax.set_xticklabels(labels)
@@ -1062,16 +1118,16 @@ def chart_rain_recovery(season, out: Path, tables: Path):
         ax.text(k, 8.3, f"{r.pct_over:.0f}%", ha="center", fontsize=8, color=INK_2)
     ax.text(-0.45, 11, f"% of all samples over {SINGLE_SAMPLE_LIMIT}:", fontsize=7.6, color=INK_2, ha="left")
     ax.grid(axis="x", visible=False)
-    ax.set_xlabel(f"Days since the last day with ≥{WET_WEATHER_INCHES}\" of rain (Central Park)")
+    ax.set_xlabel(f"When it last rained ≥{WET_WEATHER_INCHES}\" at the site (24-hour periods ending 8am)")
     ax.set_ylabel("Geometric mean\n(MPN / 100 ml, log scale)")
     ax.set_title("How long after rain does water quality recover?", pad=28)
-    _subtitle(ax, "Regular-season samples. “Same day” rain may have fallen after the sample was taken.")
+    _subtitle(ax, "Regular-season samples. “Last 24 hours” = 8am the day before to 8am on sampling day.")
     # Key in the same top-to-bottom order as the lines sit in the chart
     handles, labels_ = ax.get_legend_handles_labels()
     by_label = dict(zip(labels_, handles))
     order = [g for g in RECOVERY_LEGEND_ORDER if g in by_label] + [g for g in by_label if g not in RECOVERY_LEGEND_ORDER]
     ax.legend([by_label[g] for g in order], order, loc="upper right", fontsize=8)
-    _brand_footer(fig)
+    _brand_footer(fig, note=_rain_footer())
     fig.savefig(out)
     plt.close(fig)
 
@@ -1376,13 +1432,13 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
     if ok_bins >= SITE_RAIN_MIN_BINS:
         mode, t = "bins", bins
         xl = [f"{l}\nn={n}" for l, n in zip(RAIN_LABELS, t.n)]
-        xtitle = f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before"
+        xtitle = f"Rain at this site, {RAIN_PERIOD}"
         ref = program
     elif (wd.n >= SITE_RAIN_MIN_N).all():
         mode, t = "wetdry", wd
         names = [f"Dry weather\n(<{WET_WEATHER_INCHES}\" rain)", f"Wet weather\n(≥{WET_WEATHER_INCHES}\" rain)"]
         xl = [f"{l}\nn={n}" for l, n in zip(names, t.n)]
-        xtitle = f"Rain at Central Park, sampling day + {RAIN_DAYS - 1} days before"
+        xtitle = f"Rain at this site, {RAIN_PERIOD}"
         ref = None
     else:
         mode = "none"
@@ -1394,7 +1450,7 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
         ax.text(0, 0.62, "Not enough samples at this site to show a rainfall effect.", fontsize=12,
                 color=INK, transform=ax.transAxes, fontweight="semibold")
         if n_rain == 0:
-            why = "No rainfall has been entered for this site's samples yet."
+            why = "No rainfall is available for this site's samples yet."
         else:
             why = (f"This site has {n_all:,} regular-season samples, {n_rain:,} with rainfall data. The chart needs at least "
                    f"{SITE_RAIN_MIN_N} samples in each of {SITE_RAIN_MIN_BINS} rainfall ranges, or "
@@ -1404,7 +1460,7 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
                 fontsize=9.5, color=INK_2, transform=ax.transAxes, va="top")
         ax.annotate(f"{place} · Site ID {srow.site_id}", xy=(0, 1), xycoords="axes fraction",
                     xytext=(0, 6), textcoords="offset points", fontsize=9, color=INK_2, va="bottom")
-        _brand_footer(fig, logo_height_in=0.32)
+        _brand_footer(fig, logo_height_in=0.32, note=_rain_footer())
         return fig
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.8), gridspec_kw={"wspace": 0.42})
@@ -1470,7 +1526,7 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
     note = " · Too few samples in some rainfall ranges, so shown as dry vs wet weather" if mode == "wetdry" else ""
     fig.text(0.125, 1, f"{place} · Site ID {srow.site_id}{note}", ha="left", va="top", fontsize=9, color=INK_2,
              transform=top(0.41))
-    _brand_footer(fig, logo_height_in=0.32)
+    _brand_footer(fig, logo_height_in=0.32, note=_rain_footer())
     return fig
 
 
@@ -1507,7 +1563,7 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
                        label=f"Wet weather (≥{WET_WEATHER_INCHES}\" rain)")
             if len(unk):
                 ax.scatter(unk.x, unk.mpn, s=20, facecolor="none", edgecolor=INK_2, lw=0.9,
-                           zorder=3, label="Rainfall not entered yet")
+                           zorder=3, label="Rainfall not available yet")
             ticklabels = []
             for i, y in enumerate(seasons):
                 gy = gx[gx.year == y]
@@ -1535,7 +1591,7 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             handles.append(Line2D([], [], color=INK, lw=2))
             labels_.append("Season geometric mean")
             ax.legend(handles, labels_, ncols=4, fontsize=8, **_below(ax, 0.72))
-            _brand_footer(fig, logo_height_in=0.32)
+            _brand_footer(fig, logo_height_in=0.32, note=_rain_footer())
             rel = site_pdf_name(srow.site_id)
             fig3 = site_rainfall_chart(g, srow, heading, place, program_rain)   # page 2: rainfall
             with PdfPages(out.parent / rel) as one:       # the site's own three-page PDF
@@ -2834,9 +2890,11 @@ SOURCES_FILE = "data_sources.csv"   # in data/: the tables on the Data Disclosur
 
 
 def _source_date(v: str) -> str:
-    """'2025-12-18' -> 'December 18, 2025'; '2019-07' -> 'July 2019'; '2026' stays as is."""
+    """'2025-12-18', '12/18/2025' and '12/18/25' (Excel rewrites dates that way) -> '12/18/25';
+    '2019-07' -> 'July 2019'; '2026' stays as is."""
     v = (v or "").strip()
-    for fmt, out in (("%Y-%m-%d", "%B %-d, %Y"), ("%m/%d/%Y", "%B %-d, %Y"), ("%Y-%m", "%B %Y")):
+    day = "%-m/%-d/%y"
+    for fmt, out in (("%Y-%m-%d", day), ("%m/%d/%Y", day), ("%m/%d/%y", day), ("%Y-%m", "%B %Y")):
         try:
             return datetime.strptime(v, fmt).strftime(out)
         except ValueError:
@@ -2870,13 +2928,19 @@ def nj_area_sentence() -> str:
             + ", and ".join(parts) + ".")
 
 
-def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
+def build_sources_page(samples: pd.DataFrame, logo: str, out: Path, rain: rainfall.Result | None = None):
     """Write data-sources.html from templates/data-sources.html and data/data_sources.csv.
     Source names (and note rows) can include [link text](address) links. In the CSV, "[from script]" is filled in here: Last Updated = the latest CWQT sample date,
-    Retrieved = the day of this run (the sheet is downloaded fresh each time). "[sheet link]" is
+    Retrieved = the day of this run (the sheet is downloaded fresh each time). "[from rainfall file]"
+    is the latest sampling date with PRISM rainfall and the day PRISM was last read. "[sheet link]" is
     the CWQT_SHEET_URL setting, so the master sheet's address can stay private (no link shown)."""
     now = pd.Timestamp.now(tz="America/New_York")
-    auto = {"last_updated": f"{samples.date.max():%B %-d, %Y}", "retrieved": f"{now:%B %-d, %Y}"}
+    auto = {"last_updated": f"{samples.date.max():%Y-%m-%d}", "retrieved": f"{now:%Y-%m-%d}"}
+    auto_rain, rain_accessed = {}, now
+    if rain is not None and len(rain.store):
+        rain_accessed = rain.store.retrieved.max()
+        auto_rain = {"last_updated": f"{rain.store.sample_date.max():%Y-%m-%d}",
+                     "retrieved": f"{rain_accessed:%Y-%m-%d}"}
     path = DATA_DIR / SOURCES_FILE
     rows = list(csv.DictReader(path.open(encoding="utf-8-sig"))) if path.exists() else []
     if not rows:
@@ -2903,6 +2967,8 @@ def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
             v = r.get(k, "")
             if v == "[from script]":
                 v = auto.get(k, "")
+            elif v == "[from rainfall file]":
+                v = auto_rain.get(k, "")
             if k == "link":
                 url = os.environ.get("CWQT_SHEET_URL", "").strip() if v == "[sheet link]" else v
                 cell = (f'<a href="{e(url)}" target="_blank" rel="noopener">Link</a>'
@@ -2920,6 +2986,7 @@ def build_sources_page(samples: pd.DataFrame, logo: str, out: Path):
         "LOGO_URL": html.escape(logo),
         "SOURCES": "\n    ".join(parts),
         "NJ_AREA": html.escape(nj_area_sentence()),
+        "RAIN_ACCESSED": f"{rain_accessed:%B %-d, %Y}",
         "DATA_THROUGH": f"Data through {samples.date.max():%b %-d, %Y}",
         "BUILT": now.strftime("%b %-d, %Y"),
     })
@@ -2997,6 +3064,9 @@ def main(argv=None):
                     help="use only the main result, even if AVERAGE_SPLITS is True")
     ap.add_argument("--site-pngs", action="store_true",
                     help="also save each site's three charts as PNGs (in addition to the PDF)")
+    ap.add_argument("--no-rain-update", action="store_true",
+                    help="don't download rainfall; use only what's stored in data/rainfall/ (and the "
+                         "sheet's Central Park columns for anything missing)")
     ap.add_argument("--no-map", action="store_true", help="skip the web pages (map and charts page)")
     args = ap.parse_args(argv)
 
@@ -3024,8 +3094,13 @@ def main(argv=None):
     for c in checks:
         print("  " + c)
 
-    global _footer_note
+    samples, rain = add_rainfall(samples, sites, qa, download=not args.no_rain_update)
+
+    global _footer_note, _rain_credit
     _footer_note = f"Data through {samples.date.max():%b %-d, %Y}"
+    if len(rain.store):          # the wording PRISM's terms of use ask for
+        _rain_credit = ("Rainfall: PRISM Group, Oregon State University, prism.oregonstate.edu, "
+                        f"accessed {rain.store.retrieved.max():%b %-d, %Y}")
     season = samples[samples.in_season]          # regular-season samples only
     print(f"  {len(season):,} regular-season samples ({SEASON_START[0]}/{SEASON_START[1]}–"
           f"{SEASON_END[0]}/{SEASON_END[1]}) used for seasonal statistics")
@@ -3038,6 +3113,8 @@ def main(argv=None):
     _r(meta.merge(site_all, on="site_id")).to_csv(tables / "site_summary_all_seasons.csv", index=False)
     _r(meta.merge(site_year, on="site_id")).to_csv(tables / "site_summary_by_season.csv", index=False)
     _r(meta.merge(win, on="site_id")).to_csv(tables / "latest_30_day_window.csv", index=False)
+    _r(samples[["site_id", "site", "date", "mpn", "rain_in", "wet", "days_since_rain", "rain_source",
+                "rain_central_park_in"]]).to_csv(tables / "rainfall_by_sample.csv", index=False)
 
     steps = [
         ("1_program_trend.png", lambda p: chart_program_trend(season, site_year, p, tables)),
@@ -3070,7 +3147,7 @@ def main(argv=None):
         print(f"  wrote {out / 'index.html'} (map, {(out / 'index.html').stat().st_size / 1e3:,.0f} KB)")
         build_charts_page(season, sites, win, pdfs, logo, out / "charts.html", gi, gi_downloaded)
         print(f"  wrote {out / 'charts.html'}")
-        build_sources_page(samples, logo, out / "data-sources.html")
+        build_sources_page(samples, logo, out / "data-sources.html", rain)
         print(f"  wrote {out / 'data-sources.html'}")
 
     # Small machine-readable summary (used by the automatic update to detect new data)
