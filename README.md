@@ -20,8 +20,10 @@ Results entered in the master sheet automatically appear on the map the next mor
 |---|---|
 | `cwqt_visualize.py` | Reads the workbook, calculates the statistics and writes every output. All thresholds and definitions are in its **CONFIGURATION** section near the top. |
 | `season_pages.py` | Used by `cwqt_visualize.py` to write the Results & Trends page's season views: the current season, and one page for each past season (see [The Results & Trends page](#the-results--trends-page)). |
+| `topic_pages.py` | Used by `cwqt_visualize.py` to write the same page's All years view: the topics and their charts. |
+| `waterbody_kinds.py` | The types of waterbody that the All years view compares (open coast, major rivers, tidal creeks, lakes…), which waterbodies and sites are in each, and the sentence that explains each one. |
 | `bronx_river.py` | Run by the daily job before the build: compares the Bronx River Alliance's Google Sheet with the copy in `data/bronx_river_alliance/`, saves anything new or changed, and sends an alert listing it (see [Bronx River Alliance results](#bronx-river-alliance-results)). |
-| `templates/` | The web pages' design: `map.html` (map page), `charts.html` with `season-live.html`, `season-summary.html` and `charts-all-years.html`, which it's filled from (Results & Trends page), `data-sources.html` (Data Disclosures & Sources page), the parts every page shares (`_brand.html`, `_footer.html`, `_head.html`), the styles (`cwqt.css`, and `charts.css` for the Results & Trends page) and `cwqt.js` (the ribbon, chart tooltips and season buttons). Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
+| `templates/` | The web pages' design: `map.html` (map page), `charts.html` with `season-live.html`, `season-summary.html` and `charts-all-years.html`, which it's filled from (Results & Trends page), `data-sources.html` (Data Disclosures & Sources page), the parts every page shares (`_brand.html`, `_footer.html`, `_head.html`), the styles (`cwqt.css`, and `charts.css` for the Results & Trends page) and `cwqt.js` (the ribbon, chart tooltips and season buttons). The page itself is published as `results.html`; its template kept the name `charts.html`. Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
 | `templates/assets/` | Images and fonts: `swim-logo.png` (page tops and chart footers), `swim-emblem.png` (browser-tab icon, page bottoms), the CWQT logo or emblem, the map picture for link previews (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) and `fonts/` (Poppins, used in the charts; free under the SIL Open Font License, see `OFL-LICENSE.txt`). |
 | `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Disclosures & Sources page. See [Map layers](#map-layers). |
 | `tools/fetch_flood_layers.py` | Downloads the flood map layers into `data/flooding/` (see [Flooding](#flooding)). |
@@ -83,7 +85,8 @@ gauges and radar. `rainfall.py` downloads it and keeps it in
   about 14 hours of rain that fell after the sample. Checked against hourly rain at Central Park on 290
   sampling dates since 2013, they got the wet or dry label wrong for 16% of samples, while totals ending
   at 8am got 1% wrong.
-- **"Recovery after rain"** (chart 4) uses all seven days: the last one with at least 0.25" of rain.
+- **"Recovery after rain"** goes by the last of the seven days with at least 0.25" of rain. Days 5 and up are shown
+  together (`RECOVERY_DAYS`), because some types of waterbody have only a few dozen samples on each of them.
 - **New samples.** PRISM publishes a day's rain about two days later. Until then, a new sample uses the
   sheet's Central Park columns (calendar days), or shows as having no rainfall if they're blank. The
   next daily run after PRISM publishes replaces it.
@@ -96,8 +99,8 @@ gauges and radar. `rainfall.py` downloads it and keeps it in
   at a time, free and with no key: <https://mesonet.agron.iastate.edu/json/prism.py?help>. PRISM's own
   download service only sends files of the whole country.
 - **Terms.** PRISM data may be freely reproduced and distributed if the PRISM Group, its web address and
-  the date of access are clearly stated. That's the second footer line on the rainfall charts, and the
-  Rainfall entries on the Data Disclosures & Sources page. Keep them.
+  the date of access are clearly stated. That's the line under the rainfall charts (and in the footers of their
+  images and the site PDFs), and the Rainfall entries on the Data Disclosures & Sources page. Keep them.
 - **For reference,** `tables/rainfall_by_sample.csv` (in the output folder, not published) lists every
   sample's rainfall, its source, and the Central Park total from the sheet.
 - The definition (`RAIN_DAYS`, `WET_WEATHER_INCHES`) is in the CONFIGURATION section of
@@ -117,8 +120,8 @@ the same folder lists each update.
 - **Where both have a result** for the same site and day, the master sheet's is used.
   `tables/bronx_river_alliance_overlaps.csv` (in the output folder, not published) lists all of them and
   whether they agree.
-- **Everything else is added** to the map, the charts and each site's PDF. That includes chart 1, the
-  typical site's trend; to leave them out of it, set `TREND_INCLUDES_PARTNER_DATA` to `False`. The "latest
+- **Everything else is added** to the map, the charts and each site's PDF. The Data Disclosures
+  & Sources page and the popups of the Alliance's own sites name it; the charts don't. The "latest
   30 days" end on the last CWQT sampling day, so the Alliance's few October samples don't push everyone
   else's results out of the window.
 - **Zeros.** The Alliance writes 0 when no bacteria were found. It counts as `<10`, like the master
@@ -296,15 +299,15 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | Colors, fonts, button style, banner height | the **SWIM BRAND** block at the top of `templates/cwqt.css` |
 | Button labels, popup wording, legend text on the map | `templates/map.html` |
 | The logos and their links at the top of every page | `templates/_brand.html` |
-| The bottom of the charts and sources pages (back-to-map and feedback buttons, logos, the wave, social links) | `templates/_footer.html` |
-| How soon the ribbon on the charts and sources pages hides and returns while scrolling | `KEEP`, `DOWN` and `UP` (pixels) at the top of `templates/cwqt.js` |
+| The bottom of the results and sources pages (back-to-map and feedback buttons, logos, the wave, social links) | `templates/_footer.html` |
+| How soon the ribbon on the results and sources pages hides and returns while scrolling | `KEEP`, `DOWN` and `UP` (pixels) at the top of `templates/cwqt.js` |
 | Page titles and descriptions in search results and link previews | `PAGES` in the CONFIGURATION section of `cwqt_visualize.py` |
 | How popup titles are written ("Rutgers Boathouse, Raritan River" / "New Brunswick · New Jersey") | `popup_heading` in `cwqt_visualize.py`. The titles come from the Site name, Waterbody, Borough/State and Neighborhood/Town columns on the Information tab. |
 | The "See raw data" links in site popups | the `results_sheet_url` column of `data/cwqt/CWQT_Sites_GoogleMyMap.csv`, matched to sites by `site_id`. To use a different file or column, change `SITE_LINKS_FILE` / `SITE_LINKS_COLUMN` in `cwqt_visualize.py`. Sites without a link simply don't show one. |
 | The small time-series chart in site popups | `sparkline` in `templates/map.html` |
 | The introduction on the Results & Trends page | `templates/charts.html` |
 | Headings, text and order of a season's view | `templates/season-live.html` and `templates/season-summary.html` |
-| Chart descriptions on the All years view | `templates/charts-all-years.html` |
+| Topics, headings, text and order of the All years view | `templates/charts-all-years.html` |
 | The disclosures on the Data Disclosures & Sources page | `templates/data-sources.html` |
 | The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Full dates show as "12/18/25", whether they're written as `2025-12-18`, `12/18/2025` or `12/18/25` (Excel changes them when it saves the file); `2019-07` shows as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run), `[from rainfall file]` the rainfall dates (latest sampling date with PRISM rainfall, and the last download), and `[from Bronx River file]` the Bronx River Alliance's (latest sample, and the last time its sheet changed). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
 | Logos, icons and the picture in link previews | the images in `templates/assets/` (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) |
@@ -313,7 +316,7 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | How close-together sites and labs are spread apart or grouped ("+N") | `SPREAD` in `templates/map.html` (see [Close-together sites and labs](#close-together-sites-and-labs)) |
 | How small green infrastructure squares start when zoomed out | each layer's `style.zoom_scale` in `data/layers.json` |
 | The text of a layer's "i" box | that layer's `info` in `data/layers.json` (a list of lines; a line starting with `- ` is a bullet, `**text**` is bold). |
-| Which waterbodies count as creeks, bays or major rivers in the "recovery after rain" chart | `WATERBODY_GROUPS` and `SITE_GROUP_OVERRIDES` in the CONFIGURATION section of `cwqt_visualize.py` |
+| Which waterbodies are in each type (open coast, major rivers, tidal creeks…), and the sentence about each | `waterbody_kinds.py` |
 | Which green infrastructure types count as vegetated, green-grey or green roofs, and their colors | the `lists` and each layer's `style` in `data/layers.json`. See [Green infrastructure](#green-infrastructure). |
 | The feedback email address | the `mailto:` link of the "Provide Feedback" button in `templates/charts.html`, `templates/data-sources.html` and `templates/_footer.html` |
 | Thresholds, categories, season dates, the wet weather definition | the CONFIGURATION section of `cwqt_visualize.py` (used by the charts *and* the map) |
@@ -322,22 +325,43 @@ Words in double curly braces in the templates (e.g. `{{DATA}}`, `{{N_SITES}}`) a
 script. Keep them where you want those values to appear.
 
 ### The Results & Trends page
-This page (`charts.html`) has a view for each season and one for all years. Each is its own web page, so it can be
+This page (`results.html`) has a view for each season and one for all years. Each is its own web page, so it can be
 linked, texted and found by search engines; the buttons switch between them without reloading.
 
 | View | Page | Content |
 |---|---|---|
-| Current season | `charts.html` | **While samples are coming in:** the latest results by waterbody, the past 30 days beside recent rain, and the season so far (`templates/season-live.html`). **Once 33 days pass without a new sample:** the season's summary (`templates/season-summary.html`). |
+| Current season | `results.html` | **While samples are coming in:** the latest results by waterbody, how each waterbody did over the past 30 days beside recent rain, and the season so far (`templates/season-live.html`). **Once 33 days pass without a new sample:** the season's summary (`templates/season-summary.html`). |
 | Past seasons | `season-2025.html`, … | The same summary: a rating for every site, results by waterbody, week by week, dry and wet weather, green infrastructure, and what changed since the season before. |
-| All years | `charts-all-years.html` | The eight charts and the site PDFs (`templates/charts-all-years.html`). |
+| All years | `results-all-years.html` | Every season's data, by topic (`templates/charts-all-years.html`). |
 
-- **A new season starts** with its first regular-season sample (May 1 or later). Until then, `charts.html`
+The topics under All years:
+
+| Topic | Content |
+|---|---|
+| Water Quality & Rainfall | Dry and wet weather, rainfall ranges, recovery after rain, and how much each waterbody changes in wet weather |
+| Green Infrastructure | New York City installations by year, type, borough and waterbody |
+| Water Quality by Waterbody | Every waterbody over all seasons, why some types are cleaner than others, every site by season, and the site PDFs |
+
+- **A new season starts** with its first regular-season sample (May 1 or later). Until then, `results.html`
   keeps showing the last season's summary. The 33 days are `OFF_SEASON_AFTER_DAYS` in `season_pages.py`.
   Winter samples (November to April) don't extend a season or start one.
 - **Green infrastructure** is by borough: the 12 months up to DEP's latest data for the current season, and
   calendar years for past ones.
 - **"Since 2025"** compares only sites rated in both seasons, so a different mix of sites doesn't look like a
   change in water quality.
+- **"Why some waterbodies are cleaner than others"** sorts every site into seven types, listed in `waterbody_kinds.py`.
+  The "i" button by each type shows its waterbodies. A few single sites are a different type from the rest of their
+  waterbody: the Bronx River is fresh water above East Tremont Avenue, and enclosed basins such as Anable Basin
+  count with the bays. A new waterbody in the sheet has to be added there; until then it's left out of these charts, and the
+  run prints a note naming it. The last chart compares sites along the same waterway, using only seasons in which all of
+  them were rated. Its sites are listed in order under `UPSTREAM` in the same file.
+- **To add a topic,** copy a tile and a `<section class="topic">` in `templates/charts-all-years.html`. New charts go in
+  `topic_pages.py`, which explains how at the top.
+- **Images.** Five charts have an "Open as an image" link to a PNG with the logos and data date, for slides and posts.
+- **Archived.** The first chart of the old All years view (the typical site's trend) is no longer on the site, because the
+  sites sampled change from season to season. `--archived-charts` still draws it, into `archived/` in the output folder.
+- **Old addresses.** The page was `charts.html` until December 2026. `charts.html` and `charts-all-years.html` now lead to the
+  new pages, including links to a section such as `charts.html#rain` (`REDIRECTS` in `cwqt_visualize.py`).
 - **To see the page as it would look on another day** (for example, during the season), build it on your
   computer with `--as-of 2026-07-20`.
 - **To rename the page,** change `CHARTS_TITLE` in the CONFIGURATION section of `cwqt_visualize.py`. The page,
@@ -354,10 +378,12 @@ every size that's needed.
 | `swim-emblem.png` (square, transparent, 512 px or larger) | The browser-tab icon, the top of pages on phones, and the bottom of pages |
 | a name with "cwqt" and "logo", or else "cwqt" and "emblem" | The CWQT logo at the top and bottom of pages. Without one, they show "CWQT" as text. |
 | a name with "cwqt" and "black", or else "cwqt" and "emblem" | The app icon on phones' home screens, placed on a white background (without one, it's the SWIM emblem), and the footers of charts and PDFs. There its fine lines are thickened a little so they don't fade; its size and line weight are `CWQT_MARK_SCALE` and `CWQT_MARK_LINES` in `cwqt_visualize.py`. |
-| a name with "map" and "preview" | The picture shown when a link to the portal is texted or posted, at the bottom of the charts and sources pages, and at the top of this README. Best at least 1200 pixels wide and about twice as wide as it's tall. |
+| a name with "map" and "preview" | The picture shown when a link to the portal is texted or posted, at the bottom of the results and sources pages, and at the top of this README. Best at least 1200 pixels wide and about twice as wide as it's tall. |
 
 A blank or damaged image is skipped. Each run prints which images it used. Phones keep a home-screen icon, and Messages keeps a link's preview, until
-they're made again: after a change, delete the icon and add it again, or send the link in a new message.
+they're made again: after a change, delete the icon and add it again, or send the link in a new message. The icons' web
+addresses change with the picture, so a phone doesn't reuse an old one. If an iPhone shows a letter instead of the emblem, add it
+from Safari: some other iPhone browsers (Firefox, and Ecosia in our test) ignored websites' icons as of late 2026.
 
 ### Current design
 As of December 2026, matched to swimmablenyc.org:
@@ -370,14 +396,15 @@ As of December 2026, matched to swimmablenyc.org:
   Light gray again turns it back on.
 - Every page starts with the CWQT logo (linked to swimmablenyc.org/cwqt) and the SWIM Coalition logo
   (linked to swimmablenyc.org), which open in a new tab. On phones, the SWIM swimmer comes first and the
-  CWQT logo is beside it. On the charts and sources pages, this ribbon
+  CWQT logo is beside it. On the results and sources pages, this ribbon
   fades out while scrolling down and returns when scrolling up.
-- The charts and sources pages have their title on a SWIM navy band, and end with a way back to the map, a
+- The results and sources pages have their title on a SWIM navy band, and end with a way back to the map, a
   feedback button, both logos, and a wave with SWIM's credits and social links, like swimmablenyc.org.
 - On phones the legend starts collapsed, button labels shorten, and tap targets are larger.
 - Added to a phone's home screen, the portal opens full screen like an app. The map is sized from the
   window's real height (`--app-h` in `templates/_head.html`), because iPhones report the wrong height
-  there. Keep the status bar style `default`: `black-translucent` leaves an empty strip at the bottom of
+  there. Below the map is a white strip as tall as the phone's home bar, so the scale and credits sit at the map's edge.
+  Keep the status bar style `default`: `black-translucent` leaves an empty strip at the bottom of
   the screen. An iPhone reads these settings only when the icon is added.
 - CWQT sites are water droplets with a white outline, colored by category. The legend's Enterococcus
   section appears only while "Show sampling sites" is checked, and its title names the layer being
@@ -416,20 +443,17 @@ As of December 2026, matched to swimmablenyc.org:
 - The Results & Trends page has "Back to the map" and "Provide Feedback" (emails contact@swimmablenyc.org)
   buttons at the top and bottom, and its footer links to this repository. Text in the white boxes on the
   charts and Data Disclosures & Sources pages fills the box's width.
-- Season views (see [The Results & Trends page](#the-results--trends-page)) are drawn in the page itself, not as images, so
+- The charts on the Results & Trends page (see [above](#the-results--trends-page)) are drawn in the page itself, not as images, so
   they stay sharp on phones; hovering or tapping a mark shows its numbers. In "Week by week", a week with
   under a quarter of the busiest week's samples is faded, because one or two waterbodies aren't a fair
   picture of the whole program (`QUIET_WEEK` in `season_pages.py`).
-- Order of the All years view: (1) water quality over time, (2) recent water quality by waterbody,
-  (3) rainfall, (4) recovery after rain, (5) green infrastructure installations, (6) the latest 30
-  days by waterbody, (7) every site, every season, (8) each site's time series and rainfall.
-- The green infrastructure chart uses the same files, categories and finished/pipeline rule as the
-  map (the `gi_vegetated` entry and the lists in `data/layers.json`); its colors and settings are the
-  `GI_…` values in the CONFIGURATION section of `cwqt_visualize.py`. Its footer names the DEP download
+- The green infrastructure charts use the same files, categories and finished/pipeline rule as the
+  map (the `gi_vegetated` entry and the lists in `data/layers.json`); their colors and settings are the
+  `GI_…` values in the CONFIGURATION section of `cwqt_visualize.py`. The image's footer names the DEP download
   date (read from the file names) instead of the CWQT "Data through" date.
 - Each site's PDF has three pages, all the same size (10.6 × 6.2 in, `SITE_PAGE_IN`; each chart is
   stretched slightly to fill it while its text keeps its size): (1) its seasonal geomean by year, colored by category, for a quick
-  read; (2) rainfall: chart 3 for that site alone (geomean and share over the limit by rainfall range,
+  read; (2) rainfall: that site's results by rainfall range (geomean and share over the limit,
   with all sites for comparison); (3) every sample, by season. A rainfall range is drawn only with at
   least 5 samples (hollow below 10). A site needs 3 such ranges for this chart; otherwise page 2 shows
   dry vs wet weather (at least 5 of each), and otherwise a note that there are too few samples. The
@@ -722,7 +746,7 @@ Actions → Variables); run the workflow after setting one.
 2. Put that code in a variable named `GOATCOUNTER_CODE`.
 3. In GoatCounter's settings, turn on email reports and choose how often.
 
-It counts page views (each season is its own page) and, as events, opened popups, site PDFs, map layers and
+It counts page views (each season and All years are their own pages) and, as events, opened popups, site PDFs, map layers and
 feedback clicks. The Data Disclosures & Sources page says so while it's on.
 
 **A web address of its own,** such as `data.swimmablenyc.org`, is easier to remember and ties the portal to
@@ -756,7 +780,8 @@ Options:
 | `--ignore-splits` | Use only the main result, even if `AVERAGE_SPLITS` is `True`. |
 | `--site-pngs` | Also save each site's three charts as PNGs (`…_geomean.png`, `…_samples.png` and `…_rainfall.png`). |
 | `--no-rain-update` | Don't download rainfall; use only what's stored in `data/rainfall/` (e.g. when offline). |
-| `--no-map` | Skip the web pages (map, charts and data sources pages). |
+| `--no-map` | Skip the web pages (map, results and data sources pages). |
+| `--archived-charts` | Also draw charts that are no longer on the website, into `archived/` in the output folder. |
 | `--as-of YYYY-MM-DD` | Build everything as it would have looked on that day, using only samples taken by then. Useful for seeing the Results & Trends page during a season. |
 
 Outputs go to `cwqt_outputs/` (or the `--out` folder). Open `index.html` there in a browser to

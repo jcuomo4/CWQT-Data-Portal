@@ -25,24 +25,24 @@ Outputs (written to ./cwqt_outputs by default)
                                      infrastructure), popups with a mini trend chart, a link to the
                                      site's PDF and a "See raw data" link.
   layers/*.json                      Web-ready copies of the extra map layers.
-  charts.html                        Charts page: the current season's latest results or summary.
-  season-YYYY.html                   Charts page: the summary of each past season (see season_pages.py).
-  charts-all-years.html              Charts page: every chart below, with a short description.
+  results.html                       Results & Trends page: the current season's latest results or summary.
+  season-YYYY.html                   Results & Trends page: the summary of each past season (see season_pages.py).
+  results-all-years.html             Results & Trends page: all years, by topic (see topic_pages.py).
+  charts.html, charts-all-years.html The page's old addresses, which lead to the new ones.
   data-sources.html                  Data Disclosures & Sources page.
   cwqt.css, charts.css, cwqt.js      Shared look and behavior of the pages (copied from templates/).
   assets/, *.png icons, favicon.ico, site.webmanifest, sitemap.xml
                                      Logos, icons, link preview, home-screen app settings, page list.
-  1_program_trend.png                Program-wide water quality by season, wet vs dry weather
-  2_waterbody_comparison.png         Recent geomean by waterbody, one dot per site
+  2_waterbody_comparison.png         Geomean by waterbody over all seasons, one dot per site
   3_rainfall_effect.png              How results change with rainfall in the 72 hours before (to 8am)
   4_rain_recovery.png                How bacteria fall in the days after rain, by kind of waterbody
   5_green_infrastructure.png         Green infrastructure built per year (running total), the pipeline,
                                      and the most common types (from the DEP files in data/)
-  6_latest_30_days_by_waterbody.png  Latest 30-day geomean by waterbody, one dot per site
   7_site_by_season_heatmap.png       Every site x every season, colored by seasonal geomean
   site_timeseries.pdf                Every site, three pages each: (1) seasonal geomean by year,
                                      (2) rainfall, (3) every regular-season sample, by season
   sites/site-NNN.pdf                 The same three pages for each site on its own (linked from the map)
+  archived/                          Charts no longer on the website (only with --archived-charts)
   tables/*.csv                       The numbers behind every chart (open in Sheets/Excel), and
                                      rainfall_by_sample.csv: each sample's rainfall and its source
   data_quality_report.txt            Things in the workbook worth fixing
@@ -66,6 +66,7 @@ from __future__ import annotations
 import argparse
 import csv
 import functools
+import hashlib
 import html
 import json
 import math
@@ -88,6 +89,8 @@ import pandas as pd
 import bronx_river
 import rainfall
 import season_pages
+import topic_pages
+import waterbody_kinds
 
 matplotlib.use("Agg")  # draw to files, no window needed
 import matplotlib.pyplot as plt  # noqa: E402
@@ -160,17 +163,11 @@ COL_NJ_CLASS = "NJ SWQS Classification"   # optional Information-tab column
 # Recognized NJ class codes (anything else gets a note in the data-quality report, to catch typos)
 NJ_CLASS_PATTERN = r"(FW1|FW2-(NT|TM|TP)|PL|SE[123]|SC)(\(C[12]\))?(/(SE[123]|SC)(\(C[12]\))?)?"
 
-# How many recent seasons to use for "recent average" charts (waterbody chart).
-RECENT_SEASONS = 5
-
 # Where a sample comes from (the "source" column): the CWQT master sheet, or a partner's own monitoring.
 # So far that's the Bronx River Alliance (see bronx_river.py), whose results are used everywhere on the
-# portal. Its sites are among the most contaminated and have changed over the years, which moves the
-# "typical site" line in chart 1 (2022: 98 without them, 135 with them). Set
-# TREND_INCLUDES_PARTNER_DATA to False to leave them out of that chart.
+# portal.
 CWQT = "CWQT"
 CWQT_SHEET_ID = "1813b2nagaxZ80xRfyMZNNKySZOitro5Nt7W4E9WNQDA"      # the master Google Sheet (public, view only)
-TREND_INCLUDES_PARTNER_DATA = True
 
 # Regular sampling season (month, day), inclusive. Seasonal statistics use only
 # samples in this window; winter / post-season samples are kept out of them.
@@ -192,27 +189,9 @@ MUTED = "#8a93a6"
 GRID = "#e4e7ee"
 SURFACE = "#ffffff"
 
-# Kinds of waterbody, used by the "recovery after rain" chart. Waterbodies not listed count as
-# "Major rivers & harbor"; SITE_GROUP_OVERRIDES moves single sites (enclosed basins, inlets).
-WATERBODY_GROUPS = {
-    "Creeks, canals & basins": ["Newtown Creek", "Gowanus Canal", "Coney Island Creek", "Flushing Creek",
-                                "Bronx River", "Bronx Kill", "Hutchinson River", "Saw Mill River", "Rahway River",
-                                "Grassy Sprain Brook"],
-    "Bays & coves": ["Flushing Bay", "Little Neck Bay", "Jamaica Bay", "Sheepshead Bay"],
-    "Lakes": ["Prospect Park Lake", "Meadow Lake", "Kissena Lake", "Willow Lake", "Van Cortlandt Park Lake"],
-}
-SITE_GROUP_OVERRIDES = {2: "Creeks, canals & basins",    # Wallabout Channel
-                        15: "Creeks, canals & basins",   # Anable Basin
-                        55: "Creeks, canals & basins",   # Bushwick Inlet
-                        74: "Creeks, canals & basins",   # Bush Terminal inner lagoon
-                        88: "Creeks, canals & basins",   # Hammond Creek
-                        27: "Creeks, canals & basins",   # Paerdegat Basin
-                        99: "Creeks, canals & basins"}   # Gerritsen Creek
-GROUP_COLORS = {"Major rivers & harbor": "#0d4ab2", "Creeks, canals & basins": "#eb6834",
-                "Bays & coves": "#2f9e8f"}               # checked for color-blind separation
-
-# Order of the key on the "recovery after rain" chart (matches the order of the lines, top to bottom)
-RECOVERY_LEGEND_ORDER = ["Creeks, canals & basins", "Bays & coves", "Major rivers & harbor"]
+# "Recovery after rain" shows this many days one by one, then everything drier together. Longer, and some kinds of
+# waterbody have too few samples per day.
+RECOVERY_DAYS = 5
 
 # Green infrastructure chart. It reads the files, status rule and construction dates of this map
 # layer in data/layers.json, and sorts asset types with the green-grey list there (everything
@@ -224,10 +203,13 @@ GI_BORDERS = {"Vegetated": "#17602a", "Green-grey": "#56654f"}     # color-blind
 GI_FIRST_YEAR = 2010       # the cumulative bars start here (earlier installations are included)
 GI_TOP_TYPES = 6           # the pie shows this many types, plus "Other"
 
-# Web pages. CHARTS_TITLE is the charts page's name everywhere it appears (its title, the map's button, the
+# Web pages. CHARTS_TITLE is the results page's name everywhere it appears (its title, the map's button, the
 # browser tab), so changing it here renames the page.
 CHARTS_TITLE = "Results & Trends"
 CHARTS_SHORT = "Results"      # the map's button on phones
+RESULTS_FILE, ALL_YEARS_FILE = "results.html", "results-all-years.html"      # its addresses: the current season, and all years
+# Old addresses that lead to new ones (up to December 2026 the page was charts.html)
+REDIRECTS = {"charts.html": RESULTS_FILE, "charts-all-years.html": ALL_YEARS_FILE}
 APP_NAME = "CWQT Data"        # under the icon on a phone's home screen (about 12 characters fit)
 # For each page: "title" is for the browser tab and search results, "share" is the title people see when the
 # link is texted or posted, and "description" is shown under it. Past seasons write their own.
@@ -236,14 +218,14 @@ PAGES = {
             "share": "NYC Water Quality Map · Community Water Quality Testing",
             "description": "Is the water clean where you are? See Enterococcus bacteria results for {sites} sites on New York City and "
                            "New Jersey waterways, sampled by community scientists since {first}."},
-    "charts": {"title": f"{{season}} Water Quality in NYC Waterways · {CHARTS_TITLE}",
+    "current": {"title": f"{{season}} Water Quality in NYC Waterways · {CHARTS_TITLE}",
                "share": "NYC water quality: {season} season results"},
     "season": {"title": f"{{season}} Water Quality in NYC Waterways · {CHARTS_TITLE}",
                "share": "NYC water quality: {season} season results"},
     "all": {"title": f"NYC Water Quality, {{first}}–{{last}} · {CHARTS_TITLE}",
             "share": "NYC water quality trends, {first}–{last}",
-            "description": "Are New York City's waterways getting cleaner? Charts of {samples} Enterococcus samples from {sites} "
-                           "sites since {first}: trends, rain, recovery and green infrastructure."},
+            "description": "Which New York City waterways are getting cleaner? {samples} Enterococcus samples from {sites} sites since "
+                           "{first}, by topic: rainfall, green infrastructure and waterbody."},
     "sources": {"title": "Data Disclosures & Sources · Community Water Quality Testing",
                 "share": "Data disclosures and sources · CWQT Data Portal",
                 "description": "Where the Community Water Quality Testing Data Portal's water quality, rainfall, sewer, flood and green "
@@ -743,7 +725,6 @@ MPN_TICKS = [10, 100, 1000, 10000]
 
 FONT_DIR = Path(__file__).resolve().parent / "templates" / "assets" / "fonts"
 CHART_FOOTER = "SWIM Coalition · Community Water Quality Testing"   # left side of each chart's footer
-PARTNER_CREDIT = f"Includes {bronx_river.NAME} data"
 _footer_note = ""   # set in main(): "Data through …"
 _rain_credit = ""   # set in main(): the PRISM Group's credit line, on every chart that uses rainfall
 
@@ -781,12 +762,10 @@ def _style():
     })
 
 
-def _note(partner: bool = False, rain: bool = False) -> str:
-    """A chart's footer note: "Data through …", a credit if it includes the Bronx River Alliance's
-    results, and, for charts that use rainfall, the PRISM credit on a second line (one line would run
-    into the logo)."""
-    first = "  ·  ".join(filter(None, [_footer_note, PARTNER_CREDIT if partner else ""]))
-    return "\n".join(filter(None, [first, _rain_credit if rain else ""]))
+def _note(rain: bool = False) -> str:
+    """A chart's footer note: "Data through …" and, for charts that use rainfall, the PRISM credit on a
+    second line (one line would run into the logo)."""
+    return "\n".join(filter(None, [_footer_note, _rain_credit if rain else ""]))
 
 
 CWQT_MARK_SCALE = 2.1       # the CWQT emblem's height in chart footers, times the SWIM logo's (it's tall and narrow)
@@ -949,6 +928,8 @@ def short_name(site: str, waterbody: str) -> str:
 # ---- 1. Program trend -------------------------------------------------------
 
 def chart_program_trend(season, site_year, out: Path, tables: Path):
+    """The typical site over time. Archived in December 2026, because the sites sampled change from season
+    to season: only drawn with --archived-charts, and not put on the website."""
     per_season = season.groupby("year").size()
     years = [int(y) for y in per_season.index if per_season[y] >= MIN_SAMPLES_PER_SEASON]
     sy = site_year[(site_year.n >= MIN_SAMPLES_FOR_GEOMEAN) & site_year.year.isin(years)]
@@ -1018,7 +999,7 @@ def chart_program_trend(season, site_year, out: Path, tables: Path):
         ax_.tick_params(axis="x", labelbottom=True)
         ax_.set_xlabel("Season  (number underneath = sites with a seasonal geomean)", fontsize=8.5)
         ax_.grid(axis="x", visible=False)
-    _brand_footer(fig, note=_note(partner=TREND_INCLUDES_PARTNER_DATA, rain=True))
+    _brand_footer(fig, note=_note(rain=True))
     fig.savefig(out)
     plt.close(fig)
 
@@ -1097,7 +1078,7 @@ def chart_site_heatmap(site_year, sites, out: Path, tables: Path):
                 "regular-season samples only.", xy=(0, 1), xycoords="axes fraction",
                 xytext=(0, 44), textcoords="offset points", fontsize=9, color=INK_2)
     ax.set_title("Seasonal geometric mean at every site", pad=62)
-    _brand_footer(fig, note=_note(partner=True))
+    _brand_footer(fig, note=_note())
     fig.savefig(out)
     plt.close(fig)
 
@@ -1161,7 +1142,7 @@ def chart_rainfall(season, out: Path, tables: Path):
     a2.set_title(f"Share of samples over {SINGLE_SAMPLE_LIMIT} MPN", pad=28)
     _subtitle(a2, f"All sites, {int(s.year.min())}–{int(s.year.max())} seasons with rainfall data "
                   f"({len(s):,} samples)")
-    _brand_footer(fig, note=_note(partner=True, rain=True))
+    _brand_footer(fig, note=_note(rain=True))
     fig.savefig(out)
     plt.close(fig)
 
@@ -1175,21 +1156,20 @@ def _right_col(ax, y, text, x=1.01, **kw):
 
 
 def chart_waterbodies(season, out: Path, tables: Path):
-    last = int(season.year.max())
-    first = last - RECENT_SEASONS + 1
-    s = season[season.year >= first]
+    first, last = int(season.year.min()), int(season.year.max())
+    s = season
     site_gm = s.groupby(["waterbody", "site_id"]).mpn.agg(gm=geomean, n="size").reset_index()
     site_gm = site_gm[site_gm.n >= MIN_SAMPLES_FOR_GEOMEAN]
     wb = s.groupby("waterbody").agg(geomean=("mpn", geomean), n_samples=("mpn", "size"),
                                     n_sites=("site_id", "nunique"),
                                     pct_over=("mpn", lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean()))
     wb = wb[wb.n_samples >= 10].sort_values("geomean")
-    _r(wb).to_csv(tables / f"waterbody_geomean_{first}_{last}.csv")
+    _r(wb).to_csv(tables / "waterbody_geomean_all_seasons.csv")
 
     fig_h = 0.3 * len(wb) + 1.6
     fig, ax = plt.subplots(figsize=(10, fig_h))
     _mpn_axis(ax, "x")
-    ax.set_xlim(MPN_FLOOR, 5000)
+    ax.set_xlim(MPN_FLOOR, 8000)
     ax.set_ylim(len(wb) - 0.4, -0.6)
     _quality_bands(ax, axis="x")
     ypos = {w: i for i, w in enumerate(wb.index)}
@@ -1206,51 +1186,53 @@ def chart_waterbodies(season, out: Path, tables: Path):
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Geometric mean, MPN / 100 ml (log scale)")
-    ax.set_title(f"Recent water quality by waterbody, {first}–{last} seasons", pad=44)
+    ax.set_title(f"Water quality by waterbody, {first}–{last} seasons", pad=44)
     ax.annotate(f"Large dot = all samples in the waterbody; small dots = individual sites "
                 f"(≥{MIN_SAMPLES_FOR_GEOMEAN} samples). Cleanest at top; waterbodies with "
                 f"<10 samples left out.", xy=(0, 1), xycoords="axes fraction", xytext=(0, 24),
                 textcoords="offset points", fontsize=8.8, color=INK_2)
-    _brand_footer(fig, note=_note(partner=True))
+    _brand_footer(fig, note=_note())
     fig.savefig(out)
     plt.close(fig)
 
 
 # ---- 4. Recovery after rain ------------------------------------------------
 
-def waterbody_group(site_id, waterbody) -> str:
-    if int(site_id) in SITE_GROUP_OVERRIDES:
-        return SITE_GROUP_OVERRIDES[int(site_id)]
-    return next((g for g, wbs in WATERBODY_GROUPS.items() if waterbody in wbs), "Major rivers & harbor")
-
-
 def chart_rain_recovery(season, out: Path, tables: Path):
+    """Bacteria levels by days since rain, one line for each kind of waterbody (waterbody_kinds.py)."""
     d = season.dropna(subset=["days_since_rain"]).copy()
-    d["k"] = d.days_since_rain.astype(int)
-    d["group"] = [waterbody_group(i, w) for i, w in zip(d.site_id, d.waterbody)]
-    kmax = rainfall.DAYS
-    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    last = RECOVERY_DAYS
+    d["k"] = d.days_since_rain.astype(int).clip(upper=last)
+    d["kind"] = [waterbody_kinds.kind_of(i, w) for i, w in zip(d.site_id, d.waterbody)]
+    d = d[d.kind != ""]
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
     _mpn_axis(ax)
-    ax.set_ylim(MPN_FLOOR, 3000)
-    ax.set_xlim(-0.5, kmax + 0.5)
+    ax.set_ylim(MPN_FLOOR, 6000)
+    ax.set_xlim(-0.5, last + 1.65)
     _quality_bands(ax)
-    rows = []
-    for gname, color in GROUP_COLORS.items():
-        g = d[d.group == gname].groupby("k").mpn.agg(["size", geomean])
-        g = g[g["size"] >= 25]
-        ax.plot(g.index, g["geomean"], color=color, lw=2, marker="o", ms=5, mec=SURFACE, mew=1.2,
-                label=gname, zorder=3)
-        rows += [{"group": gname, "days_since_rain": k, "n_samples": int(r["size"]), "geomean": r["geomean"]}
-                 for k, r in g.iterrows()]
-    allg = d.groupby("k").mpn.agg(n="size", geomean=geomean,
-                                  pct_over=lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean())
-    rows += [{"group": "All sites", "days_since_rain": k, "n_samples": int(r.n), "geomean": r.geomean,
-              "pct_over_limit": r.pct_over} for k, r in allg.iterrows()]
+    for limit in ax.lines[:2]:  # the dashed lines at 35 and 104 stop where the names begin
+        limit.set_xdata([0, (last + 0.6) / (last + 2.15)])
+    rows, ends = [], []
+    for name, about in waterbody_kinds.KINDS.items():
+        g = d[d.kind == name].groupby("k").mpn.agg(["size", geomean])
+        g = g[g["size"] >= MIN_SAMPLES_FOR_GEOMEAN]
+        if last not in g.index:
+            continue
+        ax.plot(g.index, g["geomean"], color=about["color"], lw=2, ls="-" if about["tidal"] else (0, (4, 2.2)), zorder=3)
+        ax.plot(g.index, g["geomean"], color=about["color"], lw=0, marker="o", ms=5, mec=SURFACE, mew=1.2, zorder=4)
+        ends.append((g["geomean"][last], name, about["color"]))
+        rows += [{"kind": name, "days_since_rain": k, "n_samples": int(r["size"]), "geomean": r["geomean"]} for k, r in g.iterrows()]
+    # Names at the ends of the lines, moved apart where the lines meet
+    ends.sort(reverse=True)
+    spots = topic_pages.Topics._spread([math.log(v) for v, *_ in ends], 0.33)
+    for (v, name, color), y in zip(ends, spots):
+        ax.plot([last, last + 0.16], [v, math.exp(y)], color=color, lw=0.9, zorder=2)
+        ax.text(last + 0.2, math.exp(y), name, va="center", fontsize=8.4, color=INK)
+    allg = d.groupby("k").mpn.agg(n="size", geomean=geomean, pct_over=lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean())
+    rows += [{"kind": "All sites", "days_since_rain": k, "n_samples": int(r.n), "geomean": r.geomean, "pct_over_limit": r.pct_over} for k, r in allg.iterrows()]
     _r(pd.DataFrame(rows)).to_csv(tables / "rain_recovery.csv", index=False)
-    labels = ["Last\n24 hours"] + [f"{k} day{'s' if k > 1 else ''}\nbefore" for k in range(1, kmax)] + \
-             [f"No rain\nin {kmax} days"]
-    ax.set_xticks(range(kmax + 1))
-    ax.set_xticklabels(labels)
+    ax.set_xticks(range(last + 1))
+    ax.set_xticklabels(["Last\n24 hours"] + [f"{k} day{'s' if k > 1 else ''}\nbefore" for k in range(1, last)] + [f"{last} or more\ndays before"])
     for k, r in allg.iterrows():
         ax.text(k, 8.3, f"{r.pct_over:.0f}%", ha="center", fontsize=8, color=INK_2)
     ax.text(-0.45, 11, f"% of all samples over {SINGLE_SAMPLE_LIMIT}:", fontsize=7.6, color=INK_2, ha="left")
@@ -1258,13 +1240,8 @@ def chart_rain_recovery(season, out: Path, tables: Path):
     ax.set_xlabel(f"When it last rained ≥{WET_WEATHER_INCHES}\" at the site (24-hour periods ending 8am)")
     ax.set_ylabel("Geometric mean\n(MPN / 100 ml, log scale)")
     ax.set_title("How long after rain does water quality recover?", pad=28)
-    _subtitle(ax, "Regular-season samples. “Last 24 hours” = 8am the day before to 8am on sampling day.")
-    # Key in the same top-to-bottom order as the lines sit in the chart
-    handles, labels_ = ax.get_legend_handles_labels()
-    by_label = dict(zip(labels_, handles))
-    order = [g for g in RECOVERY_LEGEND_ORDER if g in by_label] + [g for g in by_label if g not in RECOVERY_LEGEND_ORDER]
-    ax.legend([by_label[g] for g in order], order, loc="upper right", fontsize=8)
-    _brand_footer(fig, note=_note(partner=True, rain=True))
+    _subtitle(ax, "Regular-season samples. “Last 24 hours” = 8am the day before to 8am on sampling day. Dashed lines are fresh water.")
+    _brand_footer(fig, note=_note(rain=True))
     fig.savefig(out)
     plt.close(fig)
 
@@ -1274,7 +1251,8 @@ def chart_rain_recovery(season, out: Path, tables: Path):
 def load_gi() -> tuple[pd.DataFrame, pd.Timestamp | None]:
     """Every green infrastructure asset from the GI_LAYER files in data/: its asset type,
     category (vegetated / green-grey), whether it's finished (same rule as the map) and, for
-    finished ones, the construction date. Also returns the download date from the file names."""
+    finished ones, the construction date, plus its borough, watershed and kind of sewer. Also returns the
+    download date from the file names."""
     cfg_path = DATA_DIR / "layers.json"
     if not cfg_path.exists():
         return pd.DataFrame(), None
@@ -1302,7 +1280,8 @@ def load_gi() -> tuple[pd.DataFrame, pd.Timestamp | None]:
             built = _gi_built_date(p, L["built_date"], today) if done and L.get("built_date") else None
             rows.append({"asset_type": t, "name": names.get(t, t),
                          "category": "Green-grey" if t in green_grey else "Vegetated",
-                         "finished": done, "built": built, "borough": str(_clean_value(p.get("borough")) or "")})
+                         "finished": done, "built": built, "borough": str(_clean_value(p.get("borough")) or ""),
+                         "watershed": str(_clean_value(p.get("nyc_waters")) or ""), "sewers": str(_clean_value(p.get("sewer_type")) or "")})
     return pd.DataFrame(rows), downloaded
 
 
@@ -1423,50 +1402,6 @@ def chart_green_infrastructure(gi: pd.DataFrame, downloaded, out: Path, tables: 
     plt.close(fig)
 
 
-# ---- 6. Latest 30 days, by waterbody ----------------------------------------
-
-def chart_latest_window(samples, win, out: Path, tables: Path):
-    start, end = win.window_start.iloc[0], win.window_end.iloc[0]
-    s = samples[(samples.date >= start) & (samples.date <= end)]
-    site_gm = s.groupby(["waterbody", "site_id"]).mpn.agg(gm=geomean, n="size").reset_index()
-    wb = s.groupby("waterbody").agg(geomean=("mpn", geomean), n_samples=("mpn", "size"),
-                                    n_sites=("site_id", "nunique"),
-                                    pct_over=("mpn", lambda v: 100 * (v > SINGLE_SAMPLE_LIMIT).mean()))
-    wb = wb.sort_values("geomean")
-    wb.assign(window_start=start, window_end=end).pipe(_r).to_csv(tables / "latest_30_days_by_waterbody.csv")
-
-    fig, ax = plt.subplots(figsize=(10, 0.3 * len(wb) + 1.6))
-    _mpn_axis(ax, "x")
-    ax.set_ylim(len(wb) - 0.4, -0.6)
-    _quality_bands(ax, axis="x")
-    ypos = {w: i for i, w in enumerate(wb.index)}
-    ax.scatter(site_gm.gm, site_gm.waterbody.map(ypos), s=22, color=SERIES, alpha=0.35, lw=0, zorder=2)
-    full = (wb.n_samples >= MIN_SAMPLES_FOR_GEOMEAN).values
-    y = np.arange(len(wb))
-    ax.scatter(wb.geomean[full], y[full], s=70, color=SERIES, edgecolor=SURFACE, lw=2, zorder=3)
-    ax.scatter(wb.geomean[~full], y[~full], s=70, facecolor=SURFACE, edgecolor=SERIES, lw=2, zorder=3)
-    _right_col(ax, -1.0, "Geomean", color=INK, fontweight="bold")
-    _right_col(ax, -1.0, f"% over {SINGLE_SAMPLE_LIMIT}", x=1.095, color=INK, fontweight="bold")
-    _right_col(ax, -1.0, "Sites · samples", x=1.2, color=INK, fontweight="bold")
-    for i, (w, r) in enumerate(wb.iterrows()):
-        _right_col(ax, i, f"{r.geomean:,.0f}", color=INK, fontsize=8.5)
-        _right_col(ax, i, f"{r.pct_over:.0f}%", x=1.095)
-        _right_col(ax, i, f"{int(r.n_sites)} · {int(r.n_samples)}", x=1.2)
-    ax.set_yticks(y)
-    ax.set_yticklabels(wb.index, fontsize=8.5)
-    ax.tick_params(axis="y", length=0)
-    ax.grid(axis="y", visible=False)
-    ax.set_xlabel("30-day geometric mean, MPN / 100 ml (log scale)")
-    ax.set_title(f"Water quality over the latest 30 days, {start:%b %-d} – {end:%b %-d, %Y}", pad=44)
-    ax.annotate(f"Large dot = all samples in the waterbody; small dots = individual sites. Cleanest at top. "
-                f"Hollow dot = fewer than {MIN_SAMPLES_FOR_GEOMEAN} samples.", xy=(0, 1),
-                xycoords="axes fraction", xytext=(0, 24), textcoords="offset points",
-                fontsize=8.8, color=INK_2)
-    _brand_footer(fig, note=_note(partner=bool((s.source != CWQT).any())))
-    fig.savefig(out)
-    plt.close(fig)
-
-
 # ---- 8. Per-site time series PDF -------------------------------------------
 
 def _season_x(dates: pd.Series, seasons: list[int]) -> pd.Series:
@@ -1494,10 +1429,6 @@ def site_pdf_name(site_id: int) -> str:
 def site_label(srow) -> str:
     """'Site ID 33', or 'Site BR-WC-7' for a site that has only the Bronx River Alliance's code."""
     return f"Site {srow.site_code}" if srow.site_code else f"Site ID {srow.site_id}"
-
-
-def _has_partner(g: pd.DataFrame) -> bool:
-    return bool((g.source != CWQT).any())
 
 
 def site_geomean_chart(g, srow, heading: str, place: str):
@@ -1548,7 +1479,7 @@ def site_geomean_chart(g, srow, heading: str, place: str):
     handles.append(Line2D([], [], marker="o", ls="", ms=8, mfc=SURFACE, mec=INK_2, mew=1.8,
                           label=f"Fewer than {MIN_SAMPLES_FOR_GEOMEAN} samples that season"))
     ax.legend(handles=handles, ncols=4, fontsize=8, **_below(ax, 0.72))
-    _brand_footer(fig, logo_height_in=0.32, note=_note(partner=_has_partner(g)))
+    _brand_footer(fig, logo_height_in=0.32, note=_note())
     return fig
 
 
@@ -1573,8 +1504,8 @@ def _rain_groups(g: pd.DataFrame, mode: str) -> pd.DataFrame:
 
 
 def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame):
-    """Page 2 of each site's PDF: how this site's bacteria levels change with rainfall, like chart 3
-    but for one site. `program` is the all-sites table of the same ranges (for comparison).
+    """Page 2 of each site's PDF: how this site's bacteria levels change with rainfall, like the
+    rainfall chart but for one site. `program` is the all-sites table of the same ranges (for comparison).
     Falls back to dry vs wet weather when the five rainfall ranges are too thin, and to a plain
     notice when even that is."""
     d = g.dropna(subset=["rain_in"])
@@ -1609,11 +1540,11 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
                    f"{SITE_RAIN_MIN_N} samples in each of {SITE_RAIN_MIN_BINS} rainfall ranges, or "
                    f"{SITE_RAIN_MIN_N} each in dry and wet weather.")
         ax.text(0, 0.50, why, fontsize=9.5, color=INK_2, transform=ax.transAxes, va="top", wrap=True)
-        ax.text(0, 0.30, f"Chart 3 on the portal's {CHARTS_TITLE} page (All years) shows the same comparison for all sites together.",
+        ax.text(0, 0.30, f"The portal's {CHARTS_TITLE} page (All years) shows the same comparison for all sites together.",
                 fontsize=9.5, color=INK_2, transform=ax.transAxes, va="top")
         ax.annotate(f"{place} · {site_label(srow)}", xy=(0, 1), xycoords="axes fraction",
                     xytext=(0, 6), textcoords="offset points", fontsize=9, color=INK_2, va="bottom")
-        _brand_footer(fig, logo_height_in=0.32, note=_note(partner=_has_partner(g), rain=True))
+        _brand_footer(fig, logo_height_in=0.32, note=_note(rain=True))
         return fig
 
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.8), gridspec_kw={"wspace": 0.42})
@@ -1682,7 +1613,7 @@ def site_rainfall_chart(g, srow, heading: str, place: str, program: pd.DataFrame
     note = " · Too few samples in some rainfall ranges, so shown as dry vs wet weather" if mode == "wetdry" else ""
     fig.text(0.125, 1, f"{place} · {site_label(srow)}{note}", ha="left", va="top", fontsize=9, color=INK_2,
              transform=top(0.41))
-    _brand_footer(fig, logo_height_in=0.32, note=_note(partner=_has_partner(g), rain=True))
+    _brand_footer(fig, logo_height_in=0.32, note=_note(rain=True))
     return fig
 
 
@@ -1747,7 +1678,7 @@ def site_timeseries_pdf(samples, sites, out: Path, png_dir: Path | None = None) 
             handles.append(Line2D([], [], color=INK, lw=2))
             labels_.append("Season geometric mean")
             ax.legend(handles, labels_, ncols=4, fontsize=8, **_below(ax, 0.72))
-            _brand_footer(fig, logo_height_in=0.32, note=_note(partner=_has_partner(g), rain=True))
+            _brand_footer(fig, logo_height_in=0.32, note=_note(rain=True))
             rel = site_pdf_name(srow.site_id)
             fig3 = site_rainfall_chart(g, srow, heading, place, program_rain)   # page 2: rainfall
             with PdfPages(out.parent / rel, metadata=pdf_info(heading, place)) as one:   # the site's own three pages
@@ -1900,6 +1831,7 @@ class Assets:
     logo: str                       # SWIM Coalition's logo with its name
     emblem: str = ""                # the swimmer alone, for the top of pages on phones
     cwqt: str = '<span class="logo-text">CWQT</span>'     # the CWQT logo, as HTML
+    icons: str = ""                 # "?v=…" for the icons' addresses: changes when the picture does
     preview: str = ""               # the map's picture, or "" if there isn't one
     preview_size: tuple = (0, 0)
 
@@ -1937,6 +1869,8 @@ def copy_web_assets(out: Path) -> Assets:
                       f'width="{im.width}" height="{im.height}">')
     if icon:
         make_app_icons(icon, out)
+    if (out / "apple-touch-icon.png").exists():
+        found.icons = "?v=" + hashlib.sha256((out / "apple-touch-icon.png").read_bytes()).hexdigest()[:8]
     if preview:
         found.preview, found.preview_size = make_preview(preview, dst)
     for what, f in (("CWQT logo", cwqt), ("home-screen icon", icon), ("link preview image", preview)):
@@ -1999,9 +1933,9 @@ def write_manifest(assets: Assets, out: Path):
          "description": "Water quality results for New York City and New Jersey waterways.",
          "id": "./", "start_url": "./", "scope": "./", "display": "standalone",
          "background_color": "#ffffff", "theme_color": "#ffffff",
-         "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
-                   {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
-                   {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}
+         "icons": [{"src": f"{name}.png{assets.icons}", "sizes": f"{size}x{size}", "type": "image/png", "purpose": purpose}
+                   for name, size, purpose in (("apple-touch-icon", 180, "any"), ("icon-192", 192, "any"), ("icon-512", 512, "any"),
+                                               ("icon-maskable-512", 512, "maskable"))]}
     if assets.preview:
         w, h = assets.preview_size
         m["screenshots"] = [{"src": assets.preview, "sizes": f"{w}x{h}", "type": "image/jpeg", "form_factor": "wide",
@@ -2031,7 +1965,7 @@ def _head(page: str, file: str, assets: Assets, values: dict, description: str =
     proof = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
     return _fill(_template("_head.html"), {
         "META_TITLE": esc(text("title")), "META_DESCRIPTION": esc(description or text("description")),
-        "SHARE_TITLE": esc(text("share")), "PAGE_URL": esc(url), "SHARE_IMAGE": image, "APP_NAME": esc(APP_NAME),
+        "SHARE_TITLE": esc(text("share")), "PAGE_URL": esc(url), "SHARE_IMAGE": image, "APP_NAME": esc(APP_NAME), "ICON_VERSION": assets.icons,
         "SITE_VERIFICATION": f'<meta name="google-site-verification" content="{esc(proof)}">' if proof else "",
         "ANALYTICS": counter}).rstrip()
 
@@ -3247,11 +3181,11 @@ def build_map(samples, season, sites, site_all, site_year, win, pdfs: dict, asse
 
 
 def season_file(year: int, current: int) -> str:
-    return "charts.html" if year == current else f"season-{year}.html"
+    return RESULTS_FILE if year == current else f"season-{year}.html"
 
 
 def _view_buttons(active, years: list[int]) -> str:
-    """The three buttons that choose what the charts page shows: the current season, past seasons (a
+    """The three buttons that choose what the results page shows: the current season, past seasons (a
     menu) and all years. active is a season or "all"; its button is blue."""
     now, past = years[-1], years[:-1][::-1]
     on = lambda is_on: (" primary", ' aria-current="page"') if is_on else ("", "")
@@ -3263,65 +3197,43 @@ def _view_buttons(active, years: list[int]) -> str:
         items = "".join(f'<a href="{season_file(y, now)}#views"{on(y == active)[1]}>{y}</a>' for y in past)
         parts.append(f'<details><summary class="btn{on(active in past)[0]}">{f"{active} season" if active in past else "Past seasons"}{chev}</summary>'
                      f'<div class="menu">{items}</div></details>')
-    parts.append(link("charts-all-years.html", "All years", active == "all", ' data-view="all"'))
+    parts.append(link(ALL_YEARS_FILE, "All years", active == "all", ' data-view="all"'))
     return "\n    ".join(parts)
 
 
-def build_charts_pages(samples, season, sites, site_year, win, pdfs: dict, assets: Assets, out: Path,
-                       gi: pd.DataFrame | None = None, gi_downloaded=None, today: pd.Timestamp | None = None) -> list[str]:
-    """Write the charts page: charts.html (the current season), season-YYYY.html for each past season, and
-    charts-all-years.html. They share templates/charts.html; season_pages.py writes the seasons.
-    Returns the file names."""
+def build_results_pages(samples, season, sites, site_year, win, pdfs: dict, assets: Assets, out: Path, tables: Path,
+                        gi: pd.DataFrame | None = None, gi_downloaded=None, today: pd.Timestamp | None = None) -> list[str]:
+    """Write the results page: results.html (the current season), season-YYYY.html for each past season, and
+    results-all-years.html. They share templates/charts.html; season_pages.py writes the seasons and
+    topic_pages.py the topics under All years. Returns the file names."""
     have = sites[sites.site_id.isin(season.site_id)]
     years = sorted(int(y) for y in season.year.unique())
     y0, y1 = years[0], years[-1]
     today = today or pd.Timestamp.now(tz="America/New_York").normalize().tz_localize(None)
-
-    # Per-site PDF list, grouped by waterbody
-    parts = []
-    listed = sites[sites.site_id.isin(pdfs.keys())].sort_values(["waterbody", "site"])
-    for wb, g in listed.groupby("waterbody", sort=True):
-        items = "".join(
-            f'<li><a href="{pdfs[int(r.site_id)]}" target="_blank" rel="noopener">'
-            f'{html.escape(short_name(r.site, wb))}</a></li>' for r in g.itertuples())
-        parts.append(f'<details><summary>{html.escape(wb)} <span class="muted">({len(g)} '
-                     f'site{"s" if len(g) != 1 else ""})</span></summary><ul>{items}</ul></details>')
-
-    window = ""
-    if win is not None and len(win):
-        window = f"{win.window_start.iloc[0]:%b %-d} – {win.window_end.iloc[0]:%b %-d, %Y}"
     facts = {"sites": len(have), "samples": f"{len(season):,}", "first": y0, "last": y1}
-    views = {"all": season_pages.View(_fill(_template("charts-all-years.html"), {
-        "RECENT_RANGE": f"{y1 - RECENT_SEASONS + 1}–{y1}",
-        "RECENT_SEASONS": RECENT_SEASONS,
-        "WINDOW": window,
-        "LIMIT": SINGLE_SAMPLE_LIMIT,
-        "MIN_N": MIN_SAMPLES_FOR_GEOMEAN,
-        "TREND_NOTE": "" if TREND_INCLUDES_PARTNER_DATA or not (season.source != CWQT).any() else
-                      f" This chart uses only the samples collected for CWQT. The {bronx_river.NAME}'s own samples are left out, "
-                      "because its sites have changed over the years, which would move the line for reasons other than water quality.",
-        "SITE_LIST": "\n".join(parts),
-        "GI_BUILT": f"{int(gi.finished.sum()):,}" if gi is not None and len(gi) else "—",
-        "GI_PIPELINE": f"{int((~gi.finished).sum()):,}" if gi is not None and len(gi) else "—",
-        "GI_DOWNLOADED": f"{gi_downloaded:%B %-d, %Y}" if gi_downloaded is not None else "the latest download",
-    }), PAGES["all"]["description"].format(**facts))}
 
     # The seasons
     per_year = season.assign(week=season.date.dt.isocalendar().week).groupby("year").week.nunique()
-    seasons, live = season_pages.build(SimpleNamespace(
+    context = SimpleNamespace(
         samples=samples, season=season, sites=sites, site_year=site_year, win=win, pdfs=pdfs, gi=gi, gi_date=gi_downloaded, today=today,
         geomean=geomean, category=category, heading=popup_heading, GOOD_MAX=GOOD_MAX, ADVISORY_MAX=ADVISORY_MAX,
         LIMIT=SINGLE_SAMPLE_LIMIT, MIN_N=MIN_SAMPLES_FOR_GEOMEAN, WET_IN=WET_WEATHER_INCHES, CWQT=CWQT, PARTNER=bronx_river.NAME,
-        USUAL_WEEKS=int(per_year.median())), _fill,
-        {"live": _template("season-live.html"), "summary": _template("season-summary.html")})
-    views.update(seasons)
-    print(f"  charts page: {y1} season, " + ("still being sampled (latest results first)" if live else
+        USUAL_WEEKS=int(per_year.median()), RAIN_CREDIT=_rain_credit)
+    views, live = season_pages.build(context, _fill, {"live": _template("season-live.html"), "summary": _template("season-summary.html")})
+
+    # All years
+    context.__dict__.update(
+        years=years, tables=tables, RAIN_EDGES=RAIN_EDGES, RAIN_LABELS=RAIN_LABELS,
+        RECOVERY_DAYS=RECOVERY_DAYS,
+        GI_FIRST_YEAR=GI_FIRST_YEAR, GI_TOP_TYPES=GI_TOP_TYPES, gi_type_label=_gi_type_label, short_name=short_name)
+    views["all"] = season_pages.View(topic_pages.build(context, _fill, _template("charts-all-years.html")), PAGES["all"]["description"].format(**facts))
+    print(f"  results page: {y1} season, " + ("still being sampled (latest results first)" if live else
           f"finished ({season_pages.OFF_SEASON_AFTER_DAYS}+ days without a new sample), so it shows the season's summary"))
 
     shell, brand, footer, files = _template("charts.html"), _brand(assets), _footer(assets), []
     for key, view in views.items():
-        name = "charts-all-years.html" if key == "all" else season_file(key, y1)
-        entry = "all" if key == "all" else "charts" if key == y1 else "season"
+        name = ALL_YEARS_FILE if key == "all" else season_file(key, y1)
+        entry = "all" if key == "all" else "current" if key == y1 else "season"
         named = {**facts, "season": key}
         page = _fill(shell, {
             "HEAD": _head(entry, name, assets, named, view.description), "BRAND": brand, "FOOTER": footer,
@@ -3335,6 +3247,23 @@ def build_charts_pages(samples, season, sites, site_year, win, pdfs: dict, asset
         (out / name).write_text(page, encoding="utf-8")
         files.append(name)
     return sorted(files)
+
+
+def write_redirects(out: Path):
+    """The results page's old addresses (REDIRECTS), so that links and bookmarks keep working."""
+    for old, new in REDIRECTS.items():
+        (out / old).write_text(f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{html.escape(CHARTS_TITLE)}</title>
+<link rel="canonical" href="{html.escape(site_url() + new)}">
+<script>location.replace("{new}" + location.search + location.hash);</script>
+<meta http-equiv="refresh" content="0; url={new}">
+</head>
+<body><p>This page has moved: <a href="{new}">{html.escape(CHARTS_TITLE)}</a></p></body>
+</html>
+""", encoding="utf-8")
 
 
 SOURCES_FILE = "data_sources.csv"   # in data/: the tables on the Data Disclosures & Sources page
@@ -3412,7 +3341,7 @@ def build_sources_page(samples: pd.DataFrame, assets: Assets, out: Path, rain: r
                 parts.append("</tbody></table>")
             section = r.get("section")
             anchor = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")   # e.g. data-sources.html#flooding
-            parts.append(f"<h4 id=\"{e(anchor)}\">{e(section)}</h4><table class=\"sources\"><thead><tr>"
+            parts.append(f"<h3 id=\"{e(anchor)}\">{e(section)}</h3><table class=\"sources\"><thead><tr>"
                          + "".join(f"<th>{e(lab)}</th>" for _, lab in cols) + "</tr></thead><tbody>")
         if not any(r.get(k) for k in ("layer", "publisher", "link", "last_updated", "retrieved")):
             parts.append(f'<tr class="note"><td colspan="{len(cols)}">{_md_inline(r.get("source_name", ""))}</td></tr>')
@@ -3520,13 +3449,15 @@ def main(argv=None):
                     help="use only the main result, even if AVERAGE_SPLITS is True")
     ap.add_argument("--site-pngs", action="store_true",
                     help="also save each site's three charts as PNGs (in addition to the PDF)")
+    ap.add_argument("--archived-charts", action="store_true",
+                    help="also draw the charts that are no longer on the website, into archived/ in the output folder")
     ap.add_argument("--no-rain-update", action="store_true",
                     help="don't download rainfall; use only what's stored in data/rainfall/ (and the "
                          "sheet's Central Park columns for anything missing)")
-    ap.add_argument("--no-map", action="store_true", help="skip the web pages (map and charts page)")
+    ap.add_argument("--no-map", action="store_true", help="skip the web pages (map and results page)")
     ap.add_argument("--as-of", type=pd.Timestamp, default=None, metavar="YYYY-MM-DD",
                     help="build the portal as it would have looked on this day, leaving out later samples (e.g. a date in "
-                         "July, to see the charts page's in-season layout)")
+                         "July, to see the results page's in-season layout)")
     args = ap.parse_args(argv)
 
     out = args.out
@@ -3583,17 +3514,16 @@ def main(argv=None):
     _r(samples[["site_id", "site", "date", "mpn", "rain_in", "wet", "days_since_rain", "rain_source",
                 "rain_central_park_in", "source"]]).to_csv(tables / "rainfall_by_sample.csv", index=False)
 
-    trend = season if TREND_INCLUDES_PARTNER_DATA else season[season.source == CWQT]
-    trend_year = site_stats(trend, by_year=True)
     steps = [
-        ("1_program_trend.png", lambda p: chart_program_trend(trend, trend_year, p, tables)),
         ("2_waterbody_comparison.png", lambda p: chart_waterbodies(season, p, tables)),
         ("3_rainfall_effect.png", lambda p: chart_rainfall(season, p, tables)),
         ("4_rain_recovery.png", lambda p: chart_rain_recovery(season, p, tables)),
         ("5_green_infrastructure.png", lambda p: chart_green_infrastructure(gi, gi_downloaded, p, tables)),
-        ("6_latest_30_days_by_waterbody.png", lambda p: chart_latest_window(samples, win, p, tables)),
         ("7_site_by_season_heatmap.png", lambda p: chart_site_heatmap(site_year, sites, p, tables)),
     ]
+    if args.archived_charts:
+        (out / "archived").mkdir(exist_ok=True)
+        steps.append(("archived/1_program_trend.png", lambda p: chart_program_trend(season, site_year, p, tables)))
     gi, gi_downloaded = load_gi()
     for name, fn in steps:
         if name.startswith("5_green") and gi.empty:
@@ -3615,9 +3545,10 @@ def main(argv=None):
         extra = build_data_layers(out)
         build_map(samples, season, sites, site_all, site_year, win, pdfs, assets, out / "index.html", extra)
         print(f"  wrote {out / 'index.html'} (map, {(out / 'index.html').stat().st_size / 1e3:,.0f} KB)")
-        charts = build_charts_pages(samples, season, sites, site_year, win, pdfs, assets, out, gi,
-                                    gi_downloaded if args.as_of is None or gi_downloaded is None else min(gi_downloaded, args.as_of), args.as_of)
-        print(f"  wrote {len(charts)} charts pages: {', '.join(charts)}")
+        charts = build_results_pages(samples, season, sites, site_year, win, pdfs, assets, out, tables, gi,
+                                     gi_downloaded if args.as_of is None or gi_downloaded is None else min(gi_downloaded, args.as_of), args.as_of)
+        print(f"  wrote {len(charts)} results pages: {', '.join(charts)}")
+        write_redirects(out)
         build_sources_page(samples, assets, out / "data-sources.html", rain)
         print(f"  wrote {out / 'data-sources.html'}")
         write_sitemap(["index.html", *charts, "data-sources.html"], samples.date.max(), out)

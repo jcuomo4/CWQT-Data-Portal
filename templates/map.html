@@ -20,8 +20,10 @@
 <style>
   /* Fixed in place at the window's real height (--app-h, set in _head.html), so nothing slides under a
      phone's status bar or off the bottom of the screen */
-  html { background: #fff; }
-  body.map-page { position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%); display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
+  html, body.map-page { background: #fff; }
+  /* On phones with rounded screens, the map stops above the curved bottom edge and the home bar, and the strip
+     below it is white (the inset is 0 everywhere else) */
+  body.map-page { position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%); padding-bottom: env(safe-area-inset-bottom); display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
   #map { flex: 1; min-height: 0; background: #e4e7e8; font-family: var(--font-body); }
 
   /* Layers dropdown */
@@ -82,7 +84,7 @@
   /* Map panels (legend) */
   .panel { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
   .legend { padding: 10px 12px; max-width: 250px; font: 12px/1.4 var(--font-body); color: var(--ink);
-            max-height: calc(var(--app-h, 100vh) - var(--banner-h) - 130px); overflow-y: auto; }
+            max-height: calc(var(--app-h, 100vh) - var(--banner-h) - env(safe-area-inset-bottom) - 130px); overflow-y: auto; }
   .legend > summary { display: flex; align-items: center; gap: 6px; font-weight: 700; }
   .legend .muted { color: var(--ink-2); }
   .legend .row { margin: 3px 0; }
@@ -92,8 +94,7 @@
   .full-link { display: block; padding: 6px 10px; font: 600 12px var(--font-body); color: var(--brand); text-decoration: none; }
   .full-link:hover { color: var(--link); }
   .leaflet-bar a { color: var(--ink); }
-  /* Keep the scale, buttons and legend clear of a phone's home bar and rounded corners */
-  .leaflet-bottom { bottom: env(safe-area-inset-bottom); }
+  /* Sideways, keep the scale, buttons and legend clear of a phone's camera and rounded corners */
   .leaflet-left { left: env(safe-area-inset-left); }
   .leaflet-right { right: env(safe-area-inset-right); }
 
@@ -153,7 +154,7 @@
   {{BRAND}}
   <h1 class="sr-only">Community Water Quality Testing Data Portal: water quality map of New York City waterways</h1>
   <nav class="actions" aria-label="Portal">
-    <a class="btn" id="charts-btn" href="charts.html" title="See each season's results in charts">
+    <a class="btn" id="charts-btn" href="results.html" title="See each season's results in charts">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 14h12M4 11V7M8 11V3M12 11V6"/></svg>
       <span class="long">{{CHARTS_TITLE}}</span><span class="short">{{CHARTS_SHORT}}</span>
     </a>
@@ -174,7 +175,7 @@
       <p>This map shows Enterococcus bacteria results from {{N_SITES}} sites sampled by community scientists since {{FIRST_SEASON}},
         in the Community Water Quality Testing program facilitated by the SWIM Coalition. It needs JavaScript to run.</p>
       <p>Waterbodies sampled: {{WATERBODIES}}.</p>
-      <p><a href="charts.html">See the results in charts</a> or <a href="data-sources.html">read about the data</a>.</p>
+      <p><a href="results.html">See the results in charts</a> or <a href="data-sources.html">read about the data</a>.</p>
     </div>
   </noscript>
 </div>

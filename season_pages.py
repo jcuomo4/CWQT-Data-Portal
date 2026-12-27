@@ -1,5 +1,5 @@
 """
-The season views of the charts page: one for the current season and one for each past season.
+The season views of the Results & Trends page: one for the current season and one for each past season.
 
 cwqt_visualize.py calls build() with its data and settings; this file works out each season's figures and
 writes them as HTML. The wording and order of the sections are in the templates, which are plain HTML:
@@ -132,18 +132,17 @@ class Builder:
 
     # -- ratings: one drop per site --
 
-    def ratings(self, st: pd.DataFrame, compact: bool = False) -> str:
-        """Sites grouped by rating, one drop each. st: site_id, geomean, n, category. For a season, sites
-        with fewer than MIN_N samples get their own "not rated" group. The compact version (30 days, when
-        most sites have only a few samples) rates every site and draws those with a dashed outline."""
-        rated, few = (st, st[:0]) if compact else (st[st.n >= self.c.MIN_N], st[st.n < self.c.MIN_N])
+    def ratings(self, st: pd.DataFrame) -> str:
+        """Sites grouped by rating, one drop each. st: site_id, geomean, n, category. Sites with fewer than
+        MIN_N samples get their own "not rated" group."""
+        rated, few = st[st.n >= self.c.MIN_N], st[st.n < self.c.MIN_N]
         parts = []
         for cat, text in self.ranges():
             g = rated[rated.category == cat].sort_values("geomean")
             parts.append(self._rating(cat, self.label(cat), text, g))
         if len(few):
             parts.append(self._rating("few", "Not rated", f"Under {self.c.MIN_N} samples", few.sort_values("geomean")))
-        return f'<div class="ratings{" compact" if compact else ""}">{"".join(parts)}</div>'
+        return f'<div class="ratings">{"".join(parts)}</div>'
 
     def _rating(self, cls: str, name: str, text: str, g: pd.DataFrame) -> str:
         drops = "".join(
@@ -151,6 +150,27 @@ class Builder:
             for r in g.itertuples())
         return (f'<div class="rating {cls}"><p class="rating-n"><b>{len(g)}</b> {e(name)}</p>'
                 f'<p class="rating-d">{e(text)}</p><ul class="drops">{drops}</ul></div>')
+
+    def month(self) -> pd.DataFrame:
+        """The samples in the 30-day window, which ends on the program's latest sampling day."""
+        c, w = self.c, self.c.win
+        return c.samples[(c.samples.date >= w.window_start.iloc[0]) & (c.samples.date <= w.window_end.iloc[0])]
+
+    def month_ratings(self) -> str:
+        """The live view's past 30 days: waterbodies grouped by rating, one named drop each. All of them are
+        rated, and those with fewer than MIN_N samples have a dashed outline."""
+        c = self.c
+        t = self.month().groupby("waterbody").agg(geomean=("mpn", c.geomean), n=("mpn", "size"), sites=("site_id", "nunique")).sort_values("geomean")
+        t["category"] = [c.category(v) for v in t.geomean]
+        parts = []
+        for cat, text in self.ranges():
+            g = t[t.category == cat]
+            items = "".join(
+                f'<li class="{cat}{" few" if r.n < c.MIN_N else ""}"{tip(r.Index, f"{num(r.geomean)} MPN / 100 ml", f"{count(r.sites, 'site')}, {count(r.n, 'sample')}")}>'
+                f'<span class="mini">{DROP}</span>{e(r.Index)} <b>{num(r.geomean)}</b></li>' for r in g.itertuples())
+            parts.append(f'<div class="rating"><p class="rating-n"><b>{len(g)}</b> {self.label(cat)}</p><p class="rating-d">{e(text)}</p>'
+                         f'<ul class="named">{items}</ul></div>')
+        return f'<div class="ratings compact">{"".join(parts)}</div>'
 
     # -- waterbodies: one row each, opening to its sites --
 
@@ -204,10 +224,11 @@ class Builder:
         c, rows = self.c, []
         last = c.samples.date.max()
         recent = c.samples[c.samples.date > last - pd.Timedelta(days=30)]
+        month = self.month().groupby("waterbody").mpn.apply(c.geomean)
         for wb, g in recent.groupby("waterbody"):
             d = g.date.max()
             now = g[g.date == d]
-            gm, gm30 = c.geomean(now.mpn), c.geomean(g.mpn)
+            gm, gm30 = c.geomean(now.mpn), month.get(wb, np.nan)
             t = pd.DataFrame({"site_id": now.site_id, "value": now.mpn, "cat": [c.category(v) for v in now.mpn], "few": False,
                               "censor": now.censor})
             sign = lambda r: {"<": "less than ", ">": "more than "}.get(r.censor, "")
@@ -264,7 +285,7 @@ class Builder:
         return (self.legend(p, a, g, *([("faded", "Faded: few sites sampled")] if t.quiet.any() else []))
                 + f'<div class="weeks"><div class="y y1" aria-hidden="true"><span>100%</span><span>50%</span><span>0</span></div>'
                   f'<div class="y y2" aria-hidden="true"><span>{fmt(rmax)} in</span><span>0</span></div><ol>{"".join(cols)}</ol></div>'
-                + self.legend(("wet", f"Rain, at least {c.WET_IN} inches (wet weather)"), ("dry", "Rain, less than that"))
+                + self.legend(("wet", f"Rain, at least {c.WET_IN} inches (wet weather)"), ("dry", f"Rain, less than {c.WET_IN} inches"))
                 + f'<details class="as-table"><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Sampled</th><th>Samples</th>'
                   f'<th>{e(g[1])}</th><th>{e(a[1])}</th><th>{e(p[1])}</th><th>Rain before</th></tr></thead><tbody>{table}</tbody></table></div></details>')
 
@@ -286,30 +307,35 @@ class Builder:
 
     # -- dry and wet weather --
 
-    def dry_wet(self, s: pd.DataFrame) -> tuple[str, str]:
+    def rain_credit(self) -> str:
+        """PRISM's credit, as its terms of use ask for it, under the charts that use rainfall."""
+        text = e(self.c.RAIN_CREDIT).replace("prism.oregonstate.edu", '<a href="https://prism.oregonstate.edu" target="_blank" rel="noopener">prism.oregonstate.edu</a>')
+        return f'<p class="fine">{text}.</p>' if text else ""
+
+    def dry_wet(self, s: pd.DataFrame, samples: str = "the season's samples") -> tuple[str, str]:
         """(chart, the text above it)"""
         c = self.c
         parts = {k: s[s.wet == v] for k, v in (("dry", 0), ("wet", 1))}
         st = {k: (c.geomean(g.mpn), 100 * (g.mpn > c.LIMIT).mean(), len(g)) for k, g in parts.items() if len(g)}
         if not st:
             return "", "Rainfall for this season isn't available yet."
-        top = max(max(v[0] for v in st.values()), c.LIMIT * 1.25)
+        top = max(v[0] for v in st.values())
         rows = []
         for k, icon, name in (("dry", SUN, "Dry weather"), ("wet", RAIN, "Wet weather")):
             if k not in st:
                 rows.append(f'<li><span class="when">{icon}{name}</span><small>No samples</small></li>')
                 continue
             gm, over, n = st[k]
-            rows.append(f'<li><span class="when">{icon}{name}</span><span class="bar"><i class="{c.category(gm)}" style="width:{100 * gm / top:.1f}%"></i>'
-                        f'<s style="left:{100 * c.LIMIT / top:.1f}%"></s></span><b>{num(gm)}</b><small>{over:.0f}% of {count(n, "sample")} over {c.LIMIT}</small></li>')
+            rows.append(f'<li><span class="when">{icon}{name}</span><span class="bar"><i class="{c.category(gm)}" style="width:{100 * gm / top:.1f}%"></i></span>'
+                        f'<b>{num(gm)}</b><small>{over:.0f}% of {count(n, "sample")} over {c.LIMIT}</small></li>')
         text = ""
         if len(st) == 2:
             (d, do, _), (w, wo, _) = st["dry"], st["wet"]
             text = (f"Bacteria levels were {w / d:.1f} times as high in wet weather as in dry weather." if w >= 1.15 * d else
                     f"Bacteria levels were {d / w:.1f} times as high in dry weather as in wet weather, which is unusual." if d >= 1.15 * w else
                     "Bacteria levels were about the same in dry and wet weather, which is unusual.") + " "
-        text += "The bars show the geometric mean of the season's samples (MPN per 100 ml)."
-        return f'<ul class="dw">{"".join(rows)}</ul><p class="fine">The line marks {c.LIMIT}. Wet weather means at least {c.WET_IN} inches of rain in the 72 hours before 8am on the sampling day.</p>', text
+        text += f"The bars show the geometric mean of {samples} (MPN per 100 ml)."
+        return f'<ul class="dw">{"".join(rows)}</ul><p class="fine">Wet weather means at least {c.WET_IN} inches of rain in the 72 hours before 8am on the sampling day.</p>{self.rain_credit()}', text
 
     # -- change from the season before --
 
@@ -464,7 +490,7 @@ class Builder:
         gi_title, gi_text, gi_chart = self.green_infrastructure(None)
         body = fill(template, {
             "SEASON": y, "LEAD": lead, "LATEST": self.latest_waterbodies(),
-            "WINDOW": f"{day(win.window_start.iloc[0])} to {day(win.window_end.iloc[0])}", "RATINGS_30": self.ratings(win, compact=True),
+            "WINDOW": f"{day(win.window_start.iloc[0])} to {day(win.window_end.iloc[0])}", "RATINGS_30": self.month_ratings(),
             "RECENT": self.recent_days(t),
             "WEEKS": self.weeks_chart(t, slots=c.USUAL_WEEKS),
             "SO_FAR": f"{count(len(s), 'sample')} at {count(s.site_id.nunique(), 'site')} over {count(len(t), 'week')} so far.{self._partner_note(s)}",

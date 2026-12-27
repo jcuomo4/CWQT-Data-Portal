@@ -1,5 +1,5 @@
 <!--
-  Charts page: the current season while samples are still coming in. It gives way to season-summary.html
+  Results page: the current season while samples are still coming in. It gives way to season-summary.html
   when 33 days pass without a new sample. season_pages.py fills in the double-curly placeholders. The
   headings, text and order are plain HTML: edit them freely.
 -->
@@ -19,8 +19,8 @@
 <div class="pair">
   <section class="card" id="past-30-days">
     <h3>The past 30 days</h3>
-    <p>Each drop is a site, rated by the geometric mean of its samples from {{WINDOW}}. A dashed outline means fewer
-      than {{MIN_N}} samples, so that rating is only a rough guide.</p>
+    <p>Each drop is a waterbody, rated by the geometric mean of all its samples from {{WINDOW}}. A dashed outline means
+      fewer than {{MIN_N}} samples, so that rating is only a rough guide.</p>
     {{RATINGS_30}}
   </section>
   <section class="card" id="recent-rain">

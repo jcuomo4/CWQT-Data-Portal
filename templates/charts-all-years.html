@@ -1,100 +1,169 @@
 <!--
-  Charts page: the "All years" view. cwqt_visualize.py fills in the double-curly placeholders.
-  The descriptions are plain text: edit them freely.
+  Results page: the "All years" view, sorted into topics. topic_pages.py fills in the double-curly placeholders.
+  The headings, text and order are plain HTML: edit them freely. To add a topic, copy a tile and a
+  <section class="topic"> below, and give the new section its own id.
 -->
-<section class="season-head">
+<section class="season-head" id="topics">
   <h2>All years</h2>
-  <ol class="toc">
-    <li><a href="#trend">Water quality over time, all sites</a></li>
-    <li><a href="#waterbody">Recent water quality by waterbody</a></li>
-    <li><a href="#rain">How rainfall affects bacteria levels</a></li>
-    <li><a href="#recovery">Recovery after rain</a></li>
-    <li><a href="#gi">Green infrastructure installations</a></li>
-    <li><a href="#latest">Water quality over the latest 30 days</a></li>
-    <li><a href="#heatmap">Every site, every season</a></li>
-    <li><a href="#sites">Time series and rainfall for each site</a></li>
-  </ol>
+  <h3 class="topics-title">Topics</h3>
+  <nav class="topics" aria-label="Topics">
+    <a href="#topic-rainfall">
+      <span class="icon">{{RAIN_ICON}}</span>
+      <b>Water Quality &amp; Rainfall</b>
+      <span>Bacteria levels are {{WET_RATIO}} times as high in wet weather as in dry weather.</span>
+    </a>
+    <a href="#topic-green-infrastructure">
+      <span class="icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18.2V9.6" stroke="#17602a" stroke-width="1.7" stroke-linecap="round"/><path d="M10 11.4C4.9 11.6 2.3 8.6 2 3.4c5.2 0 8 2.7 8 8Z" fill="#2b8a3e"/><path d="M10 14.4c0-4.4 2.5-6.9 7.6-7.1.1 4.7-2.7 7.3-7.6 7.1Z" fill="#6fb37d"/></svg></span>
+      <b>Green Infrastructure</b>
+      <span>New York City has finished {{GI_BUILT}} installations, with {{GI_PIPELINE}} more in the pipeline.</span>
+    </a>
+    <a href="#topic-waterbodies">
+      <span class="icon"><svg viewBox="0 0 20 20" fill="none" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M1.5 6.2c2.8 0 2.8-1.9 5.7-1.9s2.8 1.9 5.6 1.9 2.8-1.9 5.7-1.9" stroke="#8fb0e6"/><path d="M1.5 11c2.8 0 2.8-1.9 5.7-1.9s2.8 1.9 5.6 1.9 2.8-1.9 5.7-1.9" stroke="#3f74cc"/><path d="M1.5 15.8c2.8 0 2.8-1.9 5.7-1.9s2.8 1.9 5.6 1.9 2.8-1.9 5.7-1.9" stroke="#092e6e"/></svg></span>
+      <b>Water Quality by Waterbody</b>
+      <span>How {{N_WATERBODIES}} waterbodies compare, and why some are cleaner than others.</span>
+    </a>
+  </nav>
 </section>
 
-<section class="card" id="trend">
-  <h3>1. Water quality over time, all sites</h3>
-  <p>The top panel shows the typical (median) site's geometric mean each season; the shaded band covers
-    the middle half of sites. The bottom panel shows the share of samples above the single-sample limit
-    of {{LIMIT}}, split into dry and wet weather. Wet weather means at least 0.25" of rain fell at the site
-    in the 72 hours ending at 8am on the sampling day.{{TREND_NOTE}}</p>
-  <figure><a href="1_program_trend.png" target="_blank" rel="noopener"><img src="1_program_trend.png" loading="lazy" alt="Line charts of the median site geometric mean and the share of samples over the limit, by season"></a></figure>
+<!-- ============ Topic: Water Quality & Rainfall ============ -->
+<section class="topic" id="topic-rainfall">
+  <h2>Water Quality &amp; Rainfall</h2>
+  <p class="lead">Heavy rain overwhelms the combined sewer system and sends sewage-contaminated overflow into the
+    waterways. About {{WET_SHARE}} of samples since {{FIRST}} were taken in wet weather.</p>
+
+  <section class="card" id="weather">
+    <h3>Dry and wet weather</h3>
+    <p>{{DRY_WET_TEXT}}</p>
+    {{DRY_WET}}
+  </section>
+
+  <section class="card" id="rain">
+    <h3>How rainfall affects bacteria levels</h3>
+    <p>Samples are grouped by how much rain fell at each site in the 72 hours ending at 8am on the sampling day.
+      Bacteria levels rise steadily with rainfall. The number under each column is the geometric mean of its samples. Rainfall is the PRISM Group's estimate for each site's location
+      (<a href="data-sources.html#rainfall-data">how it's measured</a>).</p>
+    {{RAIN_RANGES}}
+    {{UNDER_RAIN}}
+  </section>
+
+  <section class="card" id="recovery">
+    <h3>Recovery after rain</h3>
+    <p>Samples are grouped by when at least {{WET_IN}} inches of rain last fell at the site within a single day, counting
+      each day from 8am to 8am. Bacteria levels are by far the highest when it rained in the 24 hours before 8am on the
+      sampling day, and fall over the following days. The big rivers and the harbor are mostly back to normal two
+      to three days after rain, while tidal creeks and canals take three to four. Lakes and freshwater streams stay far over {{LIMIT}} even after
+      five dry days.</p>
+    <p>Choose a type of waterbody to make its line stand out and see its numbers. Dashed lines are fresh water.
+      <a href="#kind-levels">Which waterbodies are in each type?</a></p>
+    {{RECOVERY}}
+    {{UNDER_RECOVERY}}
+  </section>
+
+  <section class="card" id="rain-by-waterbody">
+    <h3>Where rain matters the most</h3>
+    <p>Each waterbody's geometric mean in dry and in wet weather, with the biggest difference first.
+      {{WEATHER_WATERBODIES_TEXT}}</p>
+    {{WEATHER_WATERBODIES}}
+    {{RAIN_CREDIT}}
+  </section>
 </section>
 
-<section class="card" id="waterbody">
-  <h3>2. Recent water quality by waterbody ({{RECENT_RANGE}})</h3>
-  <p>Each row is a waterbody, ordered from cleanest to most contaminated over the last
-    {{RECENT_SEASONS}} seasons. The large dot is the geometric mean of all samples in that waterbody,
-    and small dots are its individual sites. The right-hand side shows the number of sites and samples from each waterbody.</p>
-  <figure><a href="2_waterbody_comparison.png" target="_blank" rel="noopener"><img src="2_waterbody_comparison.png" loading="lazy" alt="Dot chart of geometric mean by waterbody"></a></figure>
+<!-- ============ Topic: Green Infrastructure ============ -->
+<section class="topic" id="topic-green-infrastructure">
+  <h2>Green Infrastructure</h2>
+  <p class="lead">Green infrastructure (GI) captures stormwater where it falls, so less runoff reaches the sewers. Where
+    sewers are combined, that means fewer overflows of sewage-contaminated water into the waterways CWQT samples.</p>
+
+  <section class="card" id="gi">
+    <h3>Installations built in New York City</h3>
+    <p>The running total of finished installations, by the year they were built, beside the {{GI_PIPELINE}} projects still
+      in design or under construction. Vegetated GI includes bioswales, rain gardens and green roofs, which also bring shade, cooler
+      streets, cleaner air and habitat for birds and pollinators. Green-grey GI includes porous pavement,
+      infiltration basins with concrete tops and underground storage.</p>
+    {{GI_YEARS}}
+    {{UNDER_GI}}
+  </section>
+
+  <div class="pair">
+    <section class="card" id="gi-types">
+      <h3>Most common types</h3>
+      <p>All {{GI_BUILT}} finished installations.</p>
+      {{GI_TYPES}}
+    </section>
+    <section class="card" id="gi-boroughs">
+      <h3>By borough</h3>
+      <p>Finished installations in each borough.</p>
+      {{GI_BOROUGHS}}
+    </section>
+  </div>
+
+  <section class="card" id="gi-waterbodies">
+    <h3>By waterbody</h3>
+    <p>Each installation is counted under the waterbody that DEP lists for it. {{GI_COMBINED}} of finished installations are in
+      areas with combined sewers.</p>
+    {{GI_WATERBODIES}}
+    <p class="fine">{{GI_NOTE}}New York City only. Source: NYC DEP's green infrastructure datasets on NYC Open Data, downloaded {{GI_DOWNLOADED}}, the same as on
+      the <a href="index.html">map</a>, which also shows projects in New Jersey.</p>
+  </section>
 </section>
 
-<section class="card" id="rain">
-  <h3>3. How rainfall affects bacteria levels</h3>
-  <p>Samples are grouped by how much rain fell at each site in the 72 hours ending at 8am on the sampling
-    day. Heavy rain overwhelms the combined sewer system and sends sewage-contaminated overflow into
-    the waterways, so bacteria levels and the share of samples above {{LIMIT}} rise steadily with
-    rainfall. Rainfall is the PRISM Group's estimate for each site's location
-    (<a href="data-sources.html#rainfall-data">how it's measured</a>).</p>
-  <figure><a href="3_rainfall_effect.png" target="_blank" rel="noopener"><img src="3_rainfall_effect.png" loading="lazy" alt="Geometric mean and share of samples over the limit for five rainfall ranges"></a></figure>
-</section>
+<!-- ============ Topic: Water Quality by Waterbody ============ -->
+<section class="topic" id="topic-waterbodies">
+  <h2>Water Quality by Waterbody</h2>
+  <p class="lead">Where tides and currents carry pollution away, bacteria levels stay low. Where water lingers, or there's
+    too little of it to dilute what washes in, they climb.</p>
 
-<section class="card" id="recovery">
-  <h3>4. Recovery after rain</h3>
-  <p>Samples are grouped by when at least 0.25" of rain last fell at the site within a single day, counting
-    each day from 8am to 8am. Bacteria are by far the highest when it rained in the 24 hours before 8am on
-    the sampling day, and fall over the following days. The big rivers and the harbor are mostly back to
-    normal two to three days after rain, while creeks, canals and enclosed basins take about four. The
-    numbers along the bottom show the share of samples above {{LIMIT}}.</p>
-  <figure><a href="4_rain_recovery.png" target="_blank" rel="noopener"><img src="4_rain_recovery.png" loading="lazy" alt="Geometric mean by days since rain, for rivers and harbor, creeks and basins, and bays"></a></figure>
-</section>
+  <section class="card" id="waterbody">
+    <h3>All seasons, {{FIRST}} to {{LAST}}</h3>
+    <p>Cleanest first. The large dot is the geometric mean of every regular-season sample in the waterbody, and the small dots are its sites
+      with at least {{MIN_N}} samples. Not every waterbody has been sampled in every season. Open one to see its seasons and its
+      sites. {{WATERBODIES_NOTE}}</p>
+    {{WATERBODIES}}
+    {{UNDER_WATERBODIES}}
+  </section>
 
-<section class="card" id="gi">
-  <h3>5. Green infrastructure installations</h3>
-  <p>Green infrastructure (GI) captures stormwater where it falls, in bioswales, rain gardens, green roofs,
-    porous pavement and underground storage, so less runoff reaches the sewers. Where sewers are combined,
-    that means fewer overflows of sewage-contaminated water into the waterways CWQT samples. Vegetated GI
-    also brings co-benefits such as shade, cooler streets, cleaner air and habitat for birds and
-    pollinators.</p>
-  <p>The left chart shows the running total of GI installations finished in NYC, by the year they were
-    built, split into vegetated GI (bioswales, rain gardens, green roofs…) and green-grey GI (porous
-    pavement, concrete-top infiltration basins, underground storage…). The hatched bar counts the
-    {{GI_PIPELINE}} pipeline projects still in design or under construction. The pie shows the most common
-    types among the {{GI_BUILT}} finished installations. The data are NYC DEP's green infrastructure
-    datasets from NYC Open Data, downloaded {{GI_DOWNLOADED}} (the 2026 total is as of that date), and
-    are the same as the New York City part of the map's Green Infrastructure layers.</p>
-  <figure><a href="5_green_infrastructure.png" target="_blank" rel="noopener"><img src="5_green_infrastructure.png" loading="lazy" alt="Stacked bars of green infrastructure built in NYC by year, vegetated and green-grey, with a hatched pipeline bar, and a pie chart of the most common types"></a></figure>
-</section>
+  <section class="card" id="kinds">
+    <h3>Why some waterbodies are cleaner than others</h3>
+    <p>Sewage and runoff reach waterways all over the city, mostly when it rains. How long they stay depends on
+      <b>flushing</b>: how quickly the water is replaced. On the open coast and in the big rivers, tides mix polluted water with
+      cleaner water and carry it off. In a narrow creek with a closed end, tides mostly push the same water back and
+      forth. <a href="https://www.nyc.gov/assets/dep/downloads/pdf/environmental-reviews/newtown-creek-cso-storage-tunnel-project/24dep053y_feis_11_natural-resources.pdf" target="_blank" rel="noopener">A
+      city study of Newtown Creek</a> describes this: its currents are slow, and little water is exchanged with the East River.</p>
+    <p>Fresh water is a different case. Streams keep moving, but they're small and have no tide to dilute what washes in, and little water flows
+      through the lakes. Enterococcus also
+      <a href="https://doi.org/10.1128/AEM.71.6.3041-3048.2005" target="_blank" rel="noopener">dies off more slowly in fresh water than in salt water</a>.
+      Flushing isn't everything: what matters too is how much pollution goes in, such as the number of sewer outfalls nearby.</p>
 
-<section class="card" id="latest">
-  <h3>6. Water quality over the latest 30 days ({{WINDOW}})</h3>
-  <p>Each row is a waterbody, ordered from cleanest to most contaminated over the most recent 30 days of
-    sampling. The large dot is the geometric mean of all samples in that waterbody, and small dots are its
-    individual sites. Hollow dots mark waterbodies with fewer than {{MIN_N}} samples in the window. The
-    right-hand side shows the share of samples above {{LIMIT}} and the number of sites and samples.</p>
-  <figure><a href="6_latest_30_days_by_waterbody.png" target="_blank" rel="noopener"><img src="6_latest_30_days_by_waterbody.png" loading="lazy" alt="Dot chart of 30-day geometric mean by waterbody"></a></figure>
-</section>
+    <h4 class="part" id="kind-levels">Bacteria levels by type of waterbody</h4>
+    <p>All seasons together. The large dot is the geometric mean of every sample, and the small dots are waterbodies. Choose
+      <span class="i-mark">i</span> to see which waterbodies are in each type.</p>
+    {{KIND_LEVELS}}
 
-<section class="card" id="heatmap">
-  <h3>7. Every site, every season</h3>
-  <p>One row per site, grouped by waterbody, and one column per season. Each cell is colored by that
-    season's geometric mean (good, advisory or poor), and gray means the site wasn't sampled. Use it to
-    spot sites that are improving, getting worse or consistently poor. Scroll inside the image to see
-    all sites.</p>
-  <figure class="tall"><a href="7_site_by_season_heatmap.png" target="_blank" rel="noopener"><img src="7_site_by_season_heatmap.png" loading="lazy" alt="Grid of sites by season colored by water quality category"></a></figure>
-</section>
+    <h4 class="part" id="rain-by-type">How fast they recover from rain</h4>
+    <p>Flushing also shows in how long each type takes to clear after a storm. The open coast, the big rivers and the harbor are close to
+      normal within two to three days. Tidal creeks and canals rise the most of the tidal waters and take three to four days. See all {{N_KINDS}} types in
+      <a href="#recovery">Recovery after rain</a>.</p>
 
-<section class="card sites" id="sites">
-  <h3>8. Time series and rainfall for each site</h3>
-  <p>Each site's PDF has three pages. Page 1 shows the site's geometric mean season by season, colored
-    good, advisory or poor. Page 2 is chart 3 for that site alone: bacteria levels by rainfall range, compared with all
-    sites. Where a site has too few samples in the rainfall ranges, it shows dry versus wet weather
-    instead, or a note if even that is too thin. Page 3 shows every regular-season sample, with dry- and
-    wet-weather samples marked. Choose a site below, or download
-    <a href="site_timeseries.pdf" target="_blank" rel="noopener">all sites in one PDF</a>.</p>
-  {{SITE_LIST}}
+    <h4 class="part" id="upstream">Cleaner near open water, higher upstream</h4>
+    <p>Each dot is a sampling site, in order from the one nearest open water to the one farthest upstream. {{UPSTREAM_TEXT}} Local sources
+      matter as well, so the rise isn't always smooth. Each chart uses only the seasons when all of its sites were sampled.</p>
+    {{UPSTREAM}}
+  </section>
+
+  <section class="card" id="heatmap">
+    <h3>Every site, every season</h3>
+    <p>One row per site and one column per season, colored by that season's geometric mean. Use it to spot sites that are
+      improving, getting worse or consistently poor. Point at or tap a cell for its number, and choose a site's name for its charts.</p>
+    {{EVERY_SITE}}
+    {{UNDER_SITES}}
+  </section>
+
+  <section class="card" id="sites">
+    <h3>Time series and rainfall for each site</h3>
+    <p>Each site's PDF has three pages: its geometric mean season by season, its bacteria levels by rainfall range compared
+      with all sites, and every regular-season sample with dry and wet weather marked. Where a site has too few samples in the
+      rainfall ranges, the second page shows dry and wet weather instead, or a note if even that is too thin. Choose a site
+      below, or download <a href="site_timeseries.pdf" target="_blank" rel="noopener">all sites in one PDF</a>.</p>
+    {{SITE_PDFS}}
+  </section>
 </section>

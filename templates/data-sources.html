@@ -11,27 +11,34 @@
 <link rel="stylesheet" href="cwqt.css">
 <script src="cwqt.js" defer></script>
 <style>
-  main.wrap { padding-top: 12px; }
+  main.wrap { padding-top: 8px; }
+  /* Section headings, like the topics on the results page */
+  .part { padding-top: 34px; }
+  .part + .part { margin-top: 34px; padding-top: 40px; border-top: 1px solid #c8d0de; }
+  .part > h2 { font: var(--title-weight) clamp(26px, 3.5vw, 38px)/1.12 var(--font-heading); letter-spacing: -.018em; margin: 0 0 18px; }
   .muted { color: var(--ink-2); }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-top: 18px; }
-  .card h3 { font: var(--title-weight) 18px/1.3 var(--font-heading); margin: 0 0 8px; }
-  .card h4 { font: 600 15px/1.3 var(--font-heading); margin: 18px 0 6px; color: var(--brand); }
-  .card h4:first-of-type { margin-top: 4px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 26px; font-size: 15px; line-height: 1.55; }
+  .card h3 { font: 600 20px/1.3 var(--font-heading); margin: 34px 0 8px; color: var(--brand); }
+  .card h3:first-child { margin-top: 0; }
   [id] { scroll-margin-top: calc(var(--banner-h) + 12px); }
-  .card p { margin: 0 0 10px; }
-  table.sources { border-collapse: collapse; width: 100%; font-size: 13px; table-layout: fixed; }
+  .card p { margin: 0 0 13px; }
+  .card p:last-child { margin-bottom: 0; }
+  table.sources { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4; table-layout: fixed; }
   /* Same column widths in every table, so the sections line up */
   .sources th:nth-child(1) { width: 17%; } .sources th:nth-child(2) { width: 29%; }
   .sources th:nth-child(3) { width: 15%; } .sources th:nth-child(4) { width: 9%; }
   .sources th:nth-child(5) { width: 15%; } .sources th:nth-child(6) { width: 15%; }
-  .sources th, .sources td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); }
-  .sources th { font-weight: 600; color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+  .sources th, .sources td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+  .sources th { font-weight: 600; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
   .sources td.date { white-space: nowrap; }
   .sources tr.note td { color: var(--ink-2); font-style: italic; }
   .cites { margin: 0 0 10px; padding-left: 18px; }
   .cites li { margin-bottom: 6px; overflow-wrap: anywhere; }
   @media (max-width: 720px) {
-    .card { padding: 14px; }
+    .card { padding: 18px 16px; font-size: 14.5px; }
+    .part { padding-top: 26px; }
+    .part + .part { margin-top: 28px; padding-top: 30px; }
+    .card h3 { font-size: 18.5px; }
     /* Phones: each source becomes a small block of labeled lines */
     .sources thead { display: none; }
     .sources tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -65,8 +72,9 @@
 
 <main class="wrap">
 
-  <section class="card" id="disclosures">
-    <h3>Disclosures</h3>
+  <section class="part" id="disclosures">
+    <h2>Disclosures</h2>
+    <div class="card">
     <p>This portal contains New Jersey Department of Environmental Protection (NJDEP) Geographic
       Information System digital data, but this secondary product has not been verified by NJDEP and is
       not state-authorized or endorsed. {{NJ_AREA}}</p>
@@ -92,16 +100,20 @@
       guarantee completeness or accuracy of the data. For in-depth data analysis, please visit the CWQT 
       Master Data Sheet and refer to the notes column for any disclosed anomalies in the data.</p>
     {{VISIT_COUNTS}}
+    </div>
   </section>
 
-  <section class="card" id="sources">
-    <h3>Data Sources</h3>
+  <section class="part" id="sources">
+    <h2>Data Sources</h2>
+    <div class="card">
     {{SOURCES}}
+    </div>
   </section>
 
-  <section class="card" id="citations">
-    <h3>Citations &amp; Licenses</h3>
-    <h4 id="rainfall-data">Rainfall</h4>
+  <section class="part" id="citations">
+    <h2>Citations &amp; Licenses</h2>
+    <div class="card">
+    <h3 id="rainfall-data">Rainfall</h3>
     <p>The rainfall on the charts, and the dry and wet weather results in the map's popups, use the PRISM daily
       precipitation dataset: PRISM Group, Oregon State University,
       <a href="https://prism.oregonstate.edu" target="_blank" rel="noopener">https://prism.oregonstate.edu</a>,
@@ -115,7 +127,7 @@
       means a total of at least 0.25 inches. These are estimates, not measurements at the site, and PRISM may
       revise them for up to six months. Until PRISM publishes a new sampling day's rainfall (about two days
       later), the daily totals measured in Central Park are used instead.</p>
-    <h4 id="green-roofs">Green Roofs (NYC)</h4>
+    <h3 id="green-roofs">Green Roofs (NYC)</h3>
     <p>The Green Roofs layer shows every roof in The Nature Conservancy's green roof dataset, which is licensed
       under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">Creative
       Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)</a>. Citations:</p>
@@ -135,6 +147,7 @@
       The dataset was mapped from 2016 aerial imagery, so roofs built since then appear
       only if NYC DEP lists them. The data is provided as is; its authors and The Nature Conservancy
       are not responsible for how it is used.</p>
+    </div>
   </section>
 
 </main>

@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
-  Charts page template: the part shared by every view (title, overview, buttons, footer).
-  cwqt_visualize.py saves it once per view: charts.html (the current season), season-YYYY.html (each past
-  season) and charts-all-years.html. Each view's content comes from season-live.html, season-summary.html
+  Results & Trends page template: the part shared by every view (title, overview, buttons, footer).
+  cwqt_visualize.py saves it once per view: results.html (the current season), season-YYYY.html (each past
+  season) and results-all-years.html. Each view's content comes from season-live.html, season-summary.html
   or charts-all-years.html in this folder. The page's title is CHARTS_TITLE in the CONFIGURATION section
   of cwqt_visualize.py. The logos, footer and <head> are shared: _brand.html, _footer.html, _head.html.
 -->
@@ -46,9 +46,9 @@
       <li><b>{{SEASON_RANGE}}</b><span>seasons</span></li>
     </ul>
     <p class="muted">This portal displays data from the Community Water Quality Testing (CWQT) program,
-      a community science initiative facilitated by the SWIM Coalition. It also includes the Bronx River Alliance's own
-      results, which go back to 2014. Values represent the Most Probable
-      Number (MPN) of enterococcus colonies per 100 ml. Enterococcus is a fecal indicator bacteria, and its
+      a community science initiative facilitated by the SWIM Coalition. It also contains some data that is
+      collected and processed separately from the CWQT program by partner organizations using the same methodology.
+      Values represent the Most Probable Number (MPN) of enterococcus colonies per 100 ml. Enterococcus is a fecal indicator bacteria, and its
       presence in water is correlated to <a href="https://www.nyc.gov/site/dep/water/combined-sewer-overflows.page" target="_blank" rel="noopener noreferrer">combined sewer overflows</a>.
       Water quality is judged based on NYC Department of Health and Mental Hygiene (DOH) standards for swimming,
       which allows us to imagine a future where all of NYC’s coastline is used and accessed like a public beach.

@@ -3,6 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{META_TITLE}}</title>
+<!-- The home-screen icon comes early, with its size and an address that changes when the picture does, because an
+     iPhone that doesn't find it (or remembers not finding it) draws the title's first letter instead -->
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png{{ICON_VERSION}}">
 <meta name="description" content="{{META_DESCRIPTION}}">
 <link rel="canonical" href="{{PAGE_URL}}">
 <!-- What people see when the link is texted or posted -->
@@ -12,12 +15,11 @@
 <meta property="og:description" content="{{META_DESCRIPTION}}">
 <meta property="og:url" content="{{PAGE_URL}}">
 {{SHARE_IMAGE}}
-<!-- Icons, and what a phone uses when the portal is added to its home screen. The status bar style is
+<!-- Browser icons, and what a phone uses when the portal is added to its home screen. The status bar style is
      "default" on purpose: "black-translucent" leaves an empty strip at the bottom of the screen on iPhones. -->
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="manifest" href="site.webmanifest">
+<link rel="manifest" href="site.webmanifest{{ICON_VERSION}}">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="{{APP_NAME}}">

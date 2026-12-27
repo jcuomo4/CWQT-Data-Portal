@@ -53,11 +53,47 @@
     const above = r.top - b.height - pad;
     box.style.transform = `translate(${Math.round(x)}px, ${Math.round(above > pad ? above : r.bottom + pad)}px)`;
   }
-  const marked = e => e.target.closest && e.target.closest("[data-tip]");
+  function marked(e) {
+    const cell = e.target.closest && e.target.closest(".matrix td[class]");      // every site, every season
+    if (cell && !cell.dataset.tip) {
+      const n = +cell.dataset.n, year = cell.closest("table").tHead.rows[0].cells[cell.cellIndex].textContent;
+      cell.dataset.tip = [cell.parentNode.cells[0].textContent, year + ": " + cell.textContent + " MPN / 100 ml", n + (n === 1 ? " sample" : " samples")].join("|");
+    }
+    return cell || (e.target.closest && e.target.closest("[data-tip]"));
+  }
   document.addEventListener("pointerover", e => { if (e.pointerType !== "touch") tip(marked(e)); });
   document.addEventListener("pointerdown", e => { if (e.pointerType === "touch") tip(marked(e)); });
   document.addEventListener("focusin", e => tip(marked(e)));
-  addEventListener("scroll", () => tip(null), { passive: true });
+  addEventListener("scroll", () => tip(null), { passive: true, capture: true });      // capture: also when a box inside the page scrolls
+
+  // ---------- "i" buttons: one open at a time, closed by a click elsewhere or Escape ----------
+  const closeInfo = keep => document.querySelectorAll("details.info[open]").forEach(d => { if (d !== keep) d.open = false; });
+  document.addEventListener("click", e => closeInfo(e.target.closest && e.target.closest("details.info")));
+  document.addEventListener("keydown", e => {
+    const open = e.key === "Escape" && document.querySelector("details.info[open]");
+    if (open) { open.open = false; open.querySelector("summary").focus(); }
+  });
+
+  // ---------- line charts: a line stands out while its name or a point is pointed at, or stays that way when chosen ----------
+  function focusLine(chart, n) {
+    chart.classList.toggle("focus", n != null);
+    chart.querySelectorAll("[data-line]").forEach(x => x.classList.toggle("on", x.dataset.line === n));
+  }
+  const chosen = chart => { const b = chart.querySelector("button[aria-pressed='true']"); return b ? b.dataset.line : null; };
+  const lineAt = e => e.target.closest && e.target.closest(".lines [data-line]");
+  document.addEventListener("pointerover", e => {
+    if (e.pointerType === "touch") return;
+    const line = lineAt(e);
+    if (line) return focusLine(line.closest(".lines"), line.dataset.line);
+    document.querySelectorAll(".lines.focus").forEach(c => focusLine(c, chosen(c)));
+  });
+  document.addEventListener("click", e => {
+    const line = lineAt(e);
+    if (!line) return;
+    const chart = line.closest(".lines"), n = line.dataset.line, off = chosen(chart) === n && line.matches("button");
+    chart.querySelectorAll("button[data-line]").forEach(b => b.setAttribute("aria-pressed", String(!off && b.dataset.line === n)));
+    focusLine(chart, off ? null : n);
+  });
 
   // ---------- the season buttons ----------
   const views = document.getElementById("views"), view = document.getElementById("view");
@@ -81,7 +117,7 @@
       if (!res.ok) throw new Error(res.status);
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
       const next = page.getElementById("view"), buttons = page.getElementById("views");
-      if (!next || !buttons) throw new Error("not a charts page");
+      if (!next || !buttons) throw new Error("not a results page");
       if (mine !== asked) return;
       view.innerHTML = next.innerHTML;
       views.innerHTML = buttons.innerHTML;
@@ -107,8 +143,12 @@
   });
   addEventListener("popstate", () => { if (location.pathname !== here) go(location.href); });
 
-  // Links to the old page's sections (charts.html#trend, #sites, ...) now lead to All years
-  const old = ["trend", "waterbody", "rain", "recovery", "latest", "heatmap", "sites"];
-  const hash = location.hash.slice(1), all = views.querySelector("a[data-view='all']");
-  if (old.includes(hash) && !document.getElementById(hash) && all) go(plain(all) + "#" + hash, "replaceState");
+  // Links to sections of the page as it was before December 2026 (charts.html#rain, ...). The old address
+  // passes the section on, and most of them are under All years now.
+  const moved = { trend: "topics", waterbody: "waterbody", rain: "rain", recovery: "recovery", heatmap: "heatmap", sites: "sites" };
+  const hash = location.hash.slice(1), all = views.querySelector("a[data-view='all']"), now = views.querySelector("a");
+  if (hash && !document.getElementById(hash)) {
+    if (moved[hash] && all) go(plain(all) + "#" + moved[hash], "replaceState");
+    else if (hash === "latest" && !now.matches("[aria-current]")) go(plain(now), "replaceState");
+  }
 })();
