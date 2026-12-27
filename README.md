@@ -6,11 +6,37 @@ own results.
 
 **Data Portal:** <https://SWIMCoalition.github.io/CWQT-Data/>
 
-[![The map of sampling sites, colored by water quality](https://swimcoalition.github.io/CWQT-Data/assets/map-preview.jpg)](https://swimcoalition.github.io/CWQT-Data/)
+<a href="https://swimcoalition.github.io/CWQT-Data/"><img src="templates/assets/map_preview_image.jpg" width="640" alt="The map of sampling sites, colored by water quality"></a>
 
 **More about CWQT:** <https://www.swimmablenyc.org/cwqt>
 
 Results entered in the master sheet automatically appear on the map the next morning.
+
+## Contents
+
+- [What's in this repository](#whats-in-this-repository)
+- [How the numbers are calculated](#how-the-numbers-are-calculated)
+  - [Rainfall](#rainfall)
+  - [Bronx River Alliance results](#bronx-river-alliance-results)
+  - [What the script expects in the sheet](#what-the-script-expects-in-the-sheet)
+- [The daily update](#the-daily-update)
+  - [If a run fails](#if-a-run-fails)
+  - [If a refresh fails](#if-a-refresh-fails)
+  - [If the Bronx River Alliance update fails](#if-the-bronx-river-alliance-update-fails)
+  - [If the rainfall update fails](#if-the-rainfall-update-fails)
+- [Changing the look of the portal](#changing-the-look-of-the-portal)
+  - [The Results & Trends page](#the-results--trends-page)
+  - [Logos, icons and the link preview](#logos-icons-and-the-link-preview)
+  - [Current design](#current-design)
+- [Map layers](#map-layers)
+  - [New Jersey and New York State layers](#new-jersey-and-new-york-state-layers)
+  - [Flooding](#flooding)
+  - [Close-together sites and labs](#close-together-sites-and-labs)
+  - [Green infrastructure](#green-infrastructure)
+  - [The data folder](#the-data-folder)
+- [Search engines and visit counts](#search-engines-and-visit-counts)
+- [Running it on your own computer](#running-it-on-your-own-computer)
+- [Known data issues to fix in the sheet](#known-data-issues-to-fix-in-the-sheet)
 
 ---
 
@@ -378,7 +404,7 @@ every size that's needed.
 | `swim-emblem.png` (square, transparent, 512 px or larger) | The browser-tab icon, the top of pages on phones, and the bottom of pages |
 | a name with "cwqt" and "logo", or else "cwqt" and "emblem" | The CWQT logo at the top and bottom of pages. Without one, they show "CWQT" as text. |
 | a name with "cwqt" and "black", or else "cwqt" and "emblem" | The app icon on phones' home screens, placed on a white background (without one, it's the SWIM emblem), and the footers of charts and PDFs. There its fine lines are thickened a little so they don't fade; its size and line weight are `CWQT_MARK_SCALE` and `CWQT_MARK_LINES` in `cwqt_visualize.py`. |
-| a name with "map" and "preview" | The picture shown when a link to the portal is texted or posted, at the bottom of the results and sources pages, and at the top of this README. Best at least 1200 pixels wide and about twice as wide as it's tall. |
+| a name with "map" and "preview" | The picture shown when a link to the portal is texted or posted, at the bottom of the results and sources pages, and at the top of this README (which links to `map_preview_image.jpg` by name, so keep that name or change it there too). Best at least 1200 pixels wide and about twice as wide as it's tall. |
 
 A blank or damaged image is skipped. Each run prints which images it used. Phones keep a home-screen icon, and Messages keeps a link's preview, until
 they're made again: after a change, delete the icon and add it again, or send the link in a new message. The icons' web
