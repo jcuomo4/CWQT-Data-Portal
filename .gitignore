@@ -4,10 +4,14 @@ build/
 site/
 cwqt_outputs/
 __pycache__/
-.DS_Store
-data/.DS_Store
-refresh_summary.txt
-*.part
+# Notes the scripts leave for the daily workflow's alerts
+bronx_river_report.json
+bronx_river_problems.md
 refresh_report.md
 refresh_problems.md
+refresh_summary.txt
+rainfall_problems.md
 build.log
+.DS_Store
+data/.DS_Store
+.github/.DS_Store
