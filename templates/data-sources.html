@@ -75,6 +75,11 @@
   <section class="part" id="disclosures">
     <h2>Disclosures</h2>
     <div class="card">
+    <p>The data used in this portal may be updated, corrected, or refreshed by the original publishers at
+      any time. While the SWIM Coalition strives to provide useful and updated information, we cannot
+      guarantee completeness or accuracy of the data. For in-depth data analysis, please visit the 
+      <a href="https://docs.google.com/spreadsheets/d/1813b2nagaxZ80xRfyMZNNKySZOitro5Nt7W4E9WNQDA/edit?pli=1&gid=1924583806#gid=1924583806" 
+      target="_blank" rel="noopener">CWQT Master Data Sheet</a> and refer to the notes column for any disclosed anomalies in the data.</p>
     <p>This portal contains New Jersey Department of Environmental Protection (NJDEP) Geographic
       Information System digital data, but this secondary product has not been verified by NJDEP and is
       not state-authorized or endorsed. {{NJ_AREA}}</p>
@@ -92,13 +97,6 @@
       city's list gives no location for. New Jersey municipalities' NJDEP stormwater permits require them to map their
       stormwater facilities, including green infrastructure, so more complete data may become available as
       that mapping is finished.</p>
-    <p id="bronx-river-alliance">The portal includes the Bronx River Alliance's own results since 2014, alongside the samples
-      collected for CWQT. Where both have a result for the same site and day, the portal shows the one in the CWQT Master Data
-      Sheet. Seven of the Alliance's sites, in Westchester County, were last sampled in 2022.</p>
-    <p>The data used in this portal may be updated, corrected, or refreshed by the original publishers at
-      any time. While the SWIM Coalition strives to provide useful and updated information, we cannot
-      guarantee completeness or accuracy of the data. For in-depth data analysis, please visit the CWQT 
-      Master Data Sheet and refer to the notes column for any disclosed anomalies in the data.</p>
     {{VISIT_COUNTS}}
     </div>
   </section>
@@ -114,19 +112,19 @@
     <h2>Citations &amp; Licenses</h2>
     <div class="card">
     <h3 id="rainfall-data">Rainfall</h3>
-    <p>The rainfall on the charts, and the dry and wet weather results in the map's popups, use the PRISM daily
+    <p>Rainfall data is obtained from the PRISM daily
       precipitation dataset: PRISM Group, Oregon State University,
       <a href="https://prism.oregonstate.edu" target="_blank" rel="noopener">https://prism.oregonstate.edu</a>,
       accessed {{RAIN_ACCESSED}}. It is read through the
       <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>
       at Iowa State University.</p>
     <p><b>How it's used:</b> PRISM estimates each day's rainfall on a grid of roughly half-mile squares, based on
-      rain gauges and radar. Each site uses the square it's in. A PRISM day is the 24 hours ending at 8am
-      (7am in winter), so a sample's rainfall is the total for the 72 hours ending at 8am on the sampling day.
-      Rain that falls after 8am isn't counted, because most of it falls after the sample is taken. Wet weather
+      rain gauges and radar. Each site is matched to the grid square it falls within. A PRISM day is the 24 hours ending at 8am
+      (7am in winter), so a sample's rainfall is the total for the 72 hours ending at 8am on the sampling day;
+      the vast majority of samples are collected by 10am. Wet weather
       means a total of at least 0.25 inches. These are estimates, not measurements at the site, and PRISM may
-      revise them for up to six months. Until PRISM publishes a new sampling day's rainfall (about two days
-      later), the daily totals measured in Central Park are used instead.</p>
+      revise them for up to six months. Daily totals measured in Central Park are used as a temporary substitute
+      until PRISM publishes a new sampling day's rainfall (about two days later).</p>
     <h3 id="green-roofs">Green Roofs (NYC)</h3>
     <p>The Green Roofs layer shows every roof in The Nature Conservancy's green roof dataset, which is licensed
       under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">Creative
