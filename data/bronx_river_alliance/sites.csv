@@ -1,0 +1,19 @@
+site_code,site_id,alliance_name,site,waterbody,borough,lat,lon,dec_class,note
+BR-WC-10,901,Valhalla - Highclere Ln,"Bronx River, Highclere Lane",Bronx River,Valhalla,41.0901,-73.7792,,Alliance site; last sampled in 2022
+BR-WC-8,902,Mount Pleasant - Pat Henry Field,"Bronx River, Pat Henry Field",Bronx River,Mount Pleasant,41.0669,-73.7737,,Alliance site; last sampled in 2022
+BR-WC-7,903,White Plains - Westchester County Center,"Bronx River, Westchester County Center",Bronx River,White Plains,41.0369,-73.7775,,Alliance site; last sampled in 2022
+BR-WC-6,904,Greenburgh - Greenacres Ave,"Bronx River, Greenacres Avenue",Bronx River,Greenburgh,41.0138,-73.7920,,Alliance site; last sampled in 2022
+BR-WC-4,905,Eastchester - Leewood Dr,"Bronx River, Leewood Drive",Bronx River,Eastchester,40.9699,-73.8165,,Alliance site; last sampled in 2022
+BR-GS-1,906,Grassy Sprain Brook - Palmer & Millard Ave,"Grassy Sprain Brook, Palmer & Millard Avenues",Grassy Sprain Brook,Westchester County,40.9414,-73.8440,,Alliance site; last sampled in 2022
+BR-WC-3,907,Bronxville - Near Grassy Sprain Brook Confluence,"Bronx River, near Grassy Sprain Brook",Bronx River,Bronxville,40.9385,-73.8374,,Alliance site; last sampled in 2022
+BR-SWS-02,146,Yonkers - McLean & Wakefield Aves,,,,,,,"CWQT site 146, Willow Tree"
+BR-SWS-21,147,Yonkers - Muskrat Cove Outfall,,,,,,,"CWQT site 147, Muskrat Cove Outfall"
+BR-SWS-03,148,Shoelace Park Canoe Launch,,,,,,,"CWQT site 148, Shoelace Park, 219th Street Canoe Launch"
+BR-SWS-06,149,Bronx Park - Burke Ave Bridge,,,,,,,"CWQT site 149, Bronx Park, Burke Ave Bridge"
+BR-SWS-10,150,Bronx Zoo - Mitsubishi Riverwalk,,,,,,,"CWQT site 150, Bronx Zoo, Mitsubishi Riverwalk"
+BR-SWS-11,151,Bronx - River Park at 182nd St,,,,,,,"CWQT site 151, River Park, 180th Street"
+BR-SWS-14N,34,Starlight Park - N. Dock,,,,,,,"CWQT site 34, Starlight Park, North Dock"
+BR-SWS-15,145,Concrete Plant Park Canoe Launch,,,,,,,"CWQT site 145, Concrete Plant Park Canoe Launch"
+BR-SWS-16,33,Hunts Point Riverside Park,,,,,,,"CWQT site 33, Hunts Point Riverside Park"
+BR-BxR-009,107,Soundview Park - HP009 outfall,,,,,,,"CWQT site 107, Soundview Park, HP009 CSO"
+BR-SWS-01,85,Soundview Park - Mouth of the river,,,,,,,"CWQT site 85, Soundview Park (mouth)"

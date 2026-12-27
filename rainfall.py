@@ -427,6 +427,7 @@ def main():
     qa: list = []
     sites = cv.load_sites(args.xlsx, qa)
     samples = cv.load_samples(args.xlsx, sites, qa)
+    samples, sites = cv.add_partner_results(samples, sites, qa)       # the Bronx River Alliance's
     r = update(samples, sites, force=args.force, check_only=args.check)
     print(f"  {STORE.relative_to(STORE.parents[2])}: {len(r.store):,} samples")
 

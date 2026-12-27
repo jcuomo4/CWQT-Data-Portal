@@ -1,7 +1,7 @@
 /* =========================================================================
-   CWQT Data Portal: shared styles for the map (index.html) and the charts
-   page (charts.html). Edit this file to change the look. No Python needed;
-   the next daily run publishes the change.
+   CWQT Data Portal: shared styles for every page (the charts page's own are in
+   charts.css). Edit this file to change the look. No Python needed; the next
+   daily run publishes the change.
    ========================================================================= */
 
 /* ---- SWIM BRAND (taken from swimmablenyc.org, Oct 2026) ---- */
@@ -32,7 +32,10 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html { height: 100%; }
+body { margin: 0; min-height: 100%; }     /* not a fixed height, or the ribbon would stop following a long page */
+/* For screen readers and search engines only */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 body {
   font: 14px/1.4 var(--font-body);
   color: var(--ink);
@@ -51,22 +54,22 @@ a:hover { color: var(--brand); }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 20px;
+  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .06);
 }
-.brand { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.brand .logo { height: 52px; width: auto; max-width: 300px; object-fit: contain; object-position: left center; display: block; }
-.brand .logo-text { font: 600 18px var(--font-heading); color: var(--brand); }
-.brand h1 {
-  margin: 2px 0 0;
-  font: var(--title-weight) 16px/1.2 var(--font-heading);
-  color: var(--brand);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Phones that draw the page under their status bar (see _head.html): keep the logos clear of it */
+.edge-to-edge .banner { height: calc(var(--banner-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+/* Logos: CWQT on the left, SWIM Coalition beside it */
+.brand { display: flex; align-items: center; min-width: 0; }
+.brand a { display: block; text-decoration: none; border-radius: 2px; }
+.brand a:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+.brand img { display: block; width: auto; object-fit: contain; }
+.logo-cwqt img { height: 68px; max-width: 190px; }
+.logo-swim { margin-left: 18px; padding-left: 18px; border-left: 1px solid var(--line); min-width: 0; }
+.logo-swim img { height: 52px; max-width: 100%; object-position: left center; }
+.logo-text { font: 600 22px var(--font-heading); color: var(--brand); white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -86,13 +89,70 @@ a:hover { color: var(--brand); }
 .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
 .btn:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
+/* ---- The ribbon on the charts and sources pages: fades out while scrolling down, back when scrolling up ---- */
+.banner.ribbon { position: sticky; top: 0; transition: opacity .3s ease, transform .3s ease; }
+/* Still reachable with the Tab key while faded out: focusing it brings it back (cwqt.js) */
+.banner.ribbon.away { opacity: 0; transform: translateY(-10px); pointer-events: none; transition-duration: .45s; }
+
+/* ---- Page width, and the dark blue band behind a page's title ---- */
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+.band { background: var(--brand); color: #fff; padding: 46px 0 34px; }
+.band h1 { font: var(--title-weight) clamp(42px, 7.6vw, 88px)/1.02 var(--font-heading); letter-spacing: -.028em; margin: 0; text-wrap: balance; }
+.band p { font-size: clamp(16px, 1.7vw, 20px); margin: 14px 0 0; color: #dbe5f7; }
+.wave { display: block; width: 100%; height: clamp(12px, 1.8vw, 30px); fill: var(--brand); }
+.wave.under-band { margin-top: -1px; }
+
+/* ---- Page bottom: back to the map, logos, then the wave ---- */
+.foot { margin-top: 64px; }
+.to-map { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 36px; align-items: center; }
+.to-map.has-image { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.to-map .preview { display: block; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.to-map .preview img { display: block; width: 100%; height: auto; }
+.to-map .preview:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.to-map h2 { font: var(--title-weight) 26px/1.2 var(--font-heading); margin: 0 0 8px; }
+.to-map p { margin: 0 0 18px; font-size: 15px; line-height: 1.5; color: var(--ink-2); max-width: 46ch; }
+.foot-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.foot-actions .btn { height: 44px; padding: 0 18px; }
+.marks { display: flex; justify-content: center; align-items: center; gap: 40px; margin: 52px 0 26px; }
+.marks a { display: block; border-radius: 2px; text-decoration: none; }
+.marks a:focus-visible { outline: 2px solid var(--brand); outline-offset: 6px; }
+.marks img { display: block; height: 96px; width: auto; max-width: 200px; object-fit: contain; }
+.foot .wave { margin-bottom: -1px; }
+.foot-navy { background: var(--brand); color: #fff; padding: 26px 0 calc(38px + env(safe-area-inset-bottom)); font-size: 13px; line-height: 1.55; }
+.foot-navy .wrap { display: flex; justify-content: space-between; align-items: center; gap: 28px 40px; }
+.foot-navy p { margin: 0 0 12px; max-width: 78ch; }
+.foot-navy p:last-child { margin-bottom: 0; color: #c9d6ee; }
+.foot-navy .copyright { font-size: 16px; }
+.foot-navy a { color: #fff; }
+.social { display: flex; gap: 10px; flex-shrink: 0; }
+.social a { display: grid; place-items: center; width: 44px; height: 44px; }
+.social svg { height: 26px; width: auto; }
+.social a:hover { color: var(--accent); }
+.foot-navy a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
 /* ---- Phones ---- */
-@media (max-width: 640px) {
-  :root { --banner-h: 76px; }
-  .banner { padding: 0 10px; gap: 8px; }
-  .brand .logo { height: 32px; max-width: 170px; }
-  .brand h1 { font-size: 12px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .btn { height: 36px; padding: 0 10px; font-size: 13px; }
-  .btn .long { display: none; }       /* "Charts & Graphics" -> "Charts" */
+@media (max-width: 760px) {
+  .to-map.has-image { grid-template-columns: minmax(0, 1fr); }
+  .foot { margin-top: 44px; }
+  .foot-navy .wrap { flex-direction: column; align-items: flex-start; }
+  .social { margin-left: -9px; }
 }
+@media (max-width: 640px) {
+  :root { --banner-h: 64px; }
+  .banner { padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); gap: 8px; }
+  /* The swimmer alone on the left, then the CWQT logo */
+  .logo-swim { order: -1; margin-left: 0; padding-left: 0; border-left: 0; flex-shrink: 0; }
+  .logo-swim img { height: clamp(32px, 10.8vw, 42px); }
+  .logo-cwqt { margin-left: clamp(6px, 2.4vw, 12px); padding-left: clamp(6px, 2.4vw, 12px); border-left: 1px solid var(--line); flex-shrink: 0; }
+  .logo-cwqt img { height: clamp(42px, 13.4vw, 52px); max-width: 100px; }
+  .logo-text { font-size: 17px; }
+  .btn { height: 36px; padding: 0 10px; font-size: 13px; }
+  .btn .long { display: none; }       /* "Results & Trends" -> "Results" */
+  .actions { gap: 6px; }
+  .band { padding: 34px 0 24px; }
+  .marks { gap: 30px; margin: 40px 0 22px; }
+  .marks img { height: 80px; }
+}
+@media (max-width: 360px) { .banner .btn svg { display: none; } }
 @media (min-width: 641px) { .btn .short { display: none; } }
+@media (prefers-reduced-motion: reduce) { .banner.ribbon, .banner.ribbon.away { transition: none; transform: none; } }

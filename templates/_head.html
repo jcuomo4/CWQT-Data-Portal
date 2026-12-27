@@ -1,0 +1,48 @@
+<!-- Shared by every page: description for search engines, link previews, icons and home-screen settings.
+     cwqt_visualize.py fills in the placeholders (see PAGES in its CONFIGURATION section). -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{META_TITLE}}</title>
+<meta name="description" content="{{META_DESCRIPTION}}">
+<link rel="canonical" href="{{PAGE_URL}}">
+<!-- What people see when the link is texted or posted -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SWIM Coalition">
+<meta property="og:title" content="{{SHARE_TITLE}}">
+<meta property="og:description" content="{{META_DESCRIPTION}}">
+<meta property="og:url" content="{{PAGE_URL}}">
+{{SHARE_IMAGE}}
+<!-- Icons, and what a phone uses when the portal is added to its home screen. The status bar style is
+     "default" on purpose: "black-translucent" leaves an empty strip at the bottom of the screen on iPhones. -->
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{APP_NAME}}">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+{{SITE_VERIFICATION}}
+<script>
+  // Phones: size the page from the window's real height (--app-h). Opened from the home screen, an iPhone
+  // reports 100vh as the whole screen even though the page starts below the status bar, which pushed the
+  // bottom of the map off the screen. "edge-to-edge" is only for phones that do draw the page under the
+  // status bar, so the logos can be moved clear of it.
+  (function () {
+    var root = document.documentElement, app = navigator.standalone === true ||
+        matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches;
+    if (app) root.classList.add("app");
+    function fit() {
+      var h = window.innerHeight, w = window.innerWidth;
+      if (!h) return;
+      root.style.setProperty("--app-h", h + "px");
+      if (app) root.classList.toggle("edge-to-edge",
+        (h > w ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - h < 8);
+    }
+    fit();
+    ["resize", "orientationchange", "pageshow", "load"].forEach(function (ev) { addEventListener(ev, fit); });
+    document.addEventListener("visibilitychange", function () { setTimeout(fit, 120); });
+  })();
+</script>
+{{ANALYTICS}}

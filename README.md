@@ -1,9 +1,12 @@
 # CWQT Data Portal
 
 The **Community Water Quality Testing Data Portal**: an interactive map and charts of Enterococcus
-results from the CWQT program, based on the CWQT master Google Sheet.
+results from the CWQT program, based on the CWQT master Google Sheet, plus the Bronx River Alliance's
+own results.
 
 **Data Portal:** <https://SWIMCoalition.github.io/CWQT-Data/>
+
+[![The map of sampling sites, colored by water quality](https://swimcoalition.github.io/CWQT-Data/assets/map-preview.jpg)](https://swimcoalition.github.io/CWQT-Data/)
 
 **More about CWQT:** <https://www.swimmablenyc.org/cwqt>
 
@@ -16,14 +19,16 @@ Results entered in the master sheet automatically appear on the map the next mor
 | File | Purpose |
 |---|---|
 | `cwqt_visualize.py` | Reads the workbook, calculates the statistics and writes every output. All thresholds and definitions are in its **CONFIGURATION** section near the top. |
-| `templates/` | The web pages' design: `map.html` (map page), `charts.html` (charts page), `data-sources.html` (Data Disclosures & Sources page), `cwqt.css` (shared colors, fonts, banner). Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
-| `templates/assets/` | SWIM branding: `swim-logo.png` (banner and chart footers), `swim-emblem.png` (browser-tab icon) and `fonts/` (Poppins, used in the charts; free under the SIL Open Font License, see `OFL-LICENSE.txt`). |
+| `season_pages.py` | Used by `cwqt_visualize.py` to write the Results & Trends page's season views: the current season, and one page for each past season (see [The Results & Trends page](#the-results--trends-page)). |
+| `bronx_river.py` | Run by the daily job before the build: compares the Bronx River Alliance's Google Sheet with the copy in `data/bronx_river_alliance/`, saves anything new or changed, and sends an alert listing it (see [Bronx River Alliance results](#bronx-river-alliance-results)). |
+| `templates/` | The web pages' design: `map.html` (map page), `charts.html` with `season-live.html`, `season-summary.html` and `charts-all-years.html`, which it's filled from (Results & Trends page), `data-sources.html` (Data Disclosures & Sources page), the parts every page shares (`_brand.html`, `_footer.html`, `_head.html`), the styles (`cwqt.css`, and `charts.css` for the Results & Trends page) and `cwqt.js` (the ribbon, chart tooltips and season buttons). Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
+| `templates/assets/` | Images and fonts: `swim-logo.png` (page tops and chart footers), `swim-emblem.png` (browser-tab icon, page bottoms), the CWQT logo or emblem, the map picture for link previews (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) and `fonts/` (Poppins, used in the charts; free under the SIL Open Font License, see `OFL-LICENSE.txt`). |
 | `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Disclosures & Sources page. See [Map layers](#map-layers). |
 | `tools/fetch_flood_layers.py` | Downloads the flood map layers into `data/flooding/` (see [Flooding](#flooding)). |
 | `refresh_data.py` | Run by the daily job before the build: downloads a new copy of the Rutgers and NYC DEP green infrastructure data into `data/green_infrastructure/` when the publisher has updated it, moves the earlier copy into `data/green_infrastructure/Old/`, and sends an alert listing what changed (see [The daily update](#the-daily-update)). `data/refresh_state.json` records which version is in the repository. |
 | `rainfall.py` | Downloads PRISM rainfall for each site and sampling day, and stores it in `data/rainfall/`. `cwqt_visualize.py` runs it by itself (see [Rainfall](#rainfall)). |
 | `requirements.txt` | Python packages the script needs. |
-| `.github/workflows/update-map.yml` | The daily job: refresh the green infrastructure data → download the sheet → get any missing rainfall → run the script → publish the site. |
+| `.github/workflows/update-map.yml` | The daily job: refresh the green infrastructure data → check for new Bronx River Alliance results → download the sheet → get any missing rainfall → run the script → publish the site. |
 | `status.json` | Written by the daily job: latest sample date, sample count and site count. A new commit means new data arrived. |
 | `.gitignore` | Keeps the workbook and generated files out of the repository. |
 
@@ -98,6 +103,34 @@ gauges and radar. `rainfall.py` downloads it and keeps it in
 - The definition (`RAIN_DAYS`, `WET_WEATHER_INCHES`) is in the CONFIGURATION section of
   `cwqt_visualize.py`; the download settings are at the top of `rainfall.py`.
 
+### Bronx River Alliance results
+Since December 2026 the portal also uses the Bronx River Alliance's own Enterococcus results, which go
+back to 2014. The Alliance keeps them in a Google Sheet and adds to it during the season. `bronx_river.py`
+checks it every day and keeps a copy in `data/bronx_river_alliance/results.csv`. The portal is always
+built from that copy, so it's also the backup: Git keeps every earlier version, and `CHANGE_LOG.md` in
+the same folder lists each update.
+
+- **Sites.** `sites.csv` says which site each of the Alliance's codes is. Of its 18 sites, 11 are CWQT
+  sites (IDs 33, 34, 85, 107 and 145–151). The other 7, in Westchester, are the Alliance's alone and were
+  last sampled in 2022. They have IDs 901–907, used only in this portal, and their popups say "Data from
+  the Bronx River Alliance".
+- **Where both have a result** for the same site and day, the master sheet's is used.
+  `tables/bronx_river_alliance_overlaps.csv` (in the output folder, not published) lists all of them and
+  whether they agree.
+- **Everything else is added** to the map, the charts and each site's PDF. That includes chart 1, the
+  typical site's trend; to leave them out of it, set `TREND_INCLUDES_PARTNER_DATA` to `False`. The "latest
+  30 days" end on the last CWQT sampling day, so the Alliance's few October samples don't push everyone
+  else's results out of the window.
+- **Zeros.** The Alliance writes 0 when no bacteria were found. It counts as `<10`, like the master
+  sheet's results.
+- **Mistakes in the sheet** are corrected in `fixes.csv`, never in `results.csv`. A correction applies only
+  while the sheet still has the mistake. Once the sheet is corrected, `data_quality_report.txt` says that
+  the row can be deleted.
+- **To add a site,** add a row to `sites.csv`. For a CWQT site, only `site_code` and `site_id` are needed.
+  For any other, use the next free ID from 908 and fill in `site`, `waterbody`, `borough`, `lat` and `lon`.
+  An alert says when the sheet has a site that isn't listed.
+- The sheet's "MS4 Outfalls" tab (one-time samples from outfall pipes) isn't used.
+
 ### What the script expects in the sheet
 Columns are found **by their header names**, so moving or inserting columns is fine.
 - **Required.** Renaming any of these stops the daily run:
@@ -126,7 +159,7 @@ rainfall) and a matching Site ID in Data.
 Ubuntu 24.04. However, GitHub starts scheduled runs late when it's busy, and for this repository 
 that has meant 5–20 hours late (most runs started in the afternoon or evening instead of the scheduled time):
 
-1. Runs `python refresh_data.py`, which checks whether two publishers that update often have changed
+1. **Green infrastructure.** Runs `python refresh_data.py`, which checks whether two publishers that update often have changed
    their green infrastructure data since the copy in `data/`: Rutgers' Green Infrastructure Project
    Database (the service's last-edit date) and NYC DEP's four green infrastructure datasets on NYC Open
    Data (each dataset's "data updated" date). If one has, it downloads the new copy, checks it (the
@@ -140,27 +173,34 @@ that has meant 5–20 hours late (most runs started in the afternoon or evening 
    or if anything goes wrong (site down, a download that fails the checks), the existing copy is used and
    the run continues; the reason is printed in this step's log. `python refresh_data.py --check` only
    reports what would be downloaded; `--force` downloads both even if unchanged.
-2. Downloads the sheet as .xlsx, using `CWQT_SHEET_ID`. (Optional: a repository *variable*
-   `CWQT_SHEET_URL` adds the sheet's link to the Data Disclosures & Sources page. Without it, no
-   link is shown, so the sheet's address stays private.)
-3. Runs `python cwqt_visualize.py --out build`. This first downloads rainfall for any samples that
+2. **Bronx River Alliance.** Runs `python bronx_river.py`, which downloads the Alliance's sheet, compares it
+   with `data/bronx_river_alliance/results.csv` and saves anything new, changed or removed. If the sheet
+   can't be read, or suddenly has far fewer results, the stored copy is kept.
+3. Downloads the master sheet as .xlsx.
+4. Runs `python cwqt_visualize.py --out build`. This first downloads rainfall for any samples that
    don't have it yet or are due for PRISM's revisions (see [Rainfall](#rainfall)); most days there's
    nothing to download. If that fails, the run continues with what's stored.
-4. Copies the public files to `site/` and deploys them to GitHub Pages. If GitHub can't find the
+5. Copies the public files to `site/` and deploys them to GitHub Pages. If GitHub can't find the
    uploaded site right away ("No artifacts named github-pages were found"), it waits 90 seconds and
    tries once more.
-5. Commits `status.json` if the data changed, together with any green infrastructure files step 1
+6. Commits `status.json` if the data changed, together with any green infrastructure files step 1
    downloaded (and `data/refresh_state.json` and `data/data_sources.csv`), so the repository always has
-   the latest copy; the commit message then ends with "refreshed …". New rainfall in `data/rainfall/` is
-   committed the same way ("rainfall updated"). If 45 days pass with no commit (e.g. off-season), it
-   makes an empty "keep-alive" commit instead, because GitHub pauses scheduled jobs in repositories
-   with no commits for 60 days.
-6. **Alerts** (`python refresh_data.py --alert`): if step 1 downloaded anything, opens a GitHub issue,
-   "New green infrastructure data: …", with what changed and the map's green infrastructure totals.
-   If step 1 had a problem, it opens a "Green infrastructure refresh problem" issue instead (only one
-   while it's open, so a lasting problem doesn't send one a day). `python rainfall.py --alert` does the
-   same with a "Rainfall update problem" issue, if samples still have no PRISM rainfall 10 days after they
-   were taken. GitHub emails new issues to:
+   the latest copy; the commit message then ends with "refreshed …". New Bronx River Alliance results
+   ("Bronx River Alliance results updated") and new rainfall ("rainfall updated") are committed the same
+   way. If 45 days pass with no commit (e.g. off-season), it makes an empty "keep-alive" commit instead,
+   because GitHub pauses scheduled jobs in repositories with no commits for 60 days.
+7. **Alerts.** Opens a GitHub issue, which GitHub emails, when there's something to know:
+
+   | Issue | When |
+   |---|---|
+   | "Bronx River Alliance data: 9 new results, 2 changed (…)" | The Alliance's sheet has new results, or earlier ones changed or are gone. It lists each one, and any that differ from the master sheet. |
+   | "Bronx River Alliance data problem" | The Alliance's sheet couldn't be used. |
+   | "New green infrastructure data: …" | Step 1 downloaded something. It says what changed and gives the map's new totals. |
+   | "Green infrastructure refresh problem" | Step 1 had a problem. |
+   | "Rainfall update problem" | Samples still have no PRISM rainfall 10 days after they were taken. |
+
+   Only one of each "problem" issue is open at a time, so a lasting problem doesn't send one a day. GitHub
+   emails new issues to:
    - everyone **watching** the repository: on the repository's page, **Watch** → *All Activity*, or
      *Custom* → *Issues*. GitHub turns watching on for whoever created the repository.
    - anyone named in the repository *variable* `CWQT_ALERT_ASSIGNEES` (Settings → Secrets and variables
@@ -172,6 +212,10 @@ that has meant 5–20 hours late (most runs started in the afternoon or evening 
    → Settings → Notifications → "Watching" and "Participating" → Email), and Issues turned on for the
    repository (Settings → General → Features → Issues). Close each issue once it's read.
 
+**The two Google Sheets** are public (view only), and their IDs (the long code in a sheet's address) are in
+the scripts: `CWQT_SHEET_ID` in the CONFIGURATION section of `cwqt_visualize.py`, and `SHEET_ID` near the top
+of `bronx_river.py`. If a sheet moves, change its ID there, and its link in `data/data_sources.csv`.
+
 **Update now:** Actions → *Update CWQT map* → **Run workflow**.
 
 ### If a run fails
@@ -182,7 +226,7 @@ Open the failed run → `update` job to see the error, then check:
 
 | Message | Likely cause / fix |
 |---|---|
-| "Could not download the Google Sheet" / "Google returned a web page" | The sheet's sharing changed, the sheet ID secret is wrong, or the service-account key was deleted. |
+| "Could not download the Google Sheet" / "Google returned a web page" | The sheet is no longer shared so that anyone with the link can view it, or it moved (see `CWQT_SHEET_ID` above). |
 | "Data tab is missing expected column(s)" / "Could not find a header row" | A column or tab in the sheet was renamed. Rename it back, or update the names in the CONFIGURATION section. |
 | Fails in "deploy" with "No artifacts named github-pages were found" | A temporary GitHub problem: the upload worked, but GitHub couldn't find it yet. The workflow retries once after 90 seconds; if both tries fail, the next run usually works (or press **Run workflow**). |
 | Fails in "deploy" with another message | Settings → Pages → Source must be **GitHub Actions**. |
@@ -201,6 +245,20 @@ problem" issue (and the refresh step's log) says which source and why:
 
 To undo an update, move the copy from `Old/` back (renaming it to the current name) and set the
 source's date in `data/refresh_state.json` back to that copy's date.
+
+### If the Bronx River Alliance update fails
+This never stops the map: it keeps the results in `data/bronx_river_alliance/`. The "Bronx River Alliance
+data problem" issue (and the log of the "Check for new Bronx River Alliance results" step) says why:
+
+| Message | Likely cause / fix |
+|---|---|
+| "couldn't be downloaded (HTTP 5xx)" or "(URLError)" | Google was briefly unavailable. Usually fixes itself on the next run; close the issue. |
+| "couldn't be downloaded (HTTP 401, 403 or 404)" / "Google returned a sign-in page" | The sheet is no longer shared so that anyone with the link can view it, or it was moved or deleted. Ask the Alliance to share it again. If the sheet has a new address, update `SHEET_ID` in `bronx_river.py`. |
+| "has no "All Sites Data" tab" / "no row of site codes" / "head more than one column" | The sheet's layout changed. Tab names are at the top of `bronx_river.py`; sites are found by their codes (`BR-…`), so moving or adding columns is fine. |
+| "of the … stored results are no longer in the sheet" | More than 5% of the results disappeared at once, which is more likely an accident than a correction. If the Alliance meant to remove them, download the sheet as Excel, run `python bronx_river.py --xlsx FILE.xlsx --force` on your computer and commit `data/bronx_river_alliance/`. |
+
+To go back to an earlier copy, restore `results.csv` from its History on GitHub. The next run compares the
+sheet with that copy again.
 
 ### If the rainfall update fails
 This never stops the map either: stored rainfall is kept, and new samples use the sheet's Central Park
@@ -236,15 +294,20 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | To change… | Edit |
 |---|---|
 | Colors, fonts, button style, banner height | the **SWIM BRAND** block at the top of `templates/cwqt.css` |
-| Banner title, button labels, popup wording, legend text | `templates/map.html` |
+| Button labels, popup wording, legend text on the map | `templates/map.html` |
+| The logos and their links at the top of every page | `templates/_brand.html` |
+| The bottom of the charts and sources pages (back-to-map and feedback buttons, logos, the wave, social links) | `templates/_footer.html` |
+| How soon the ribbon on the charts and sources pages hides and returns while scrolling | `KEEP`, `DOWN` and `UP` (pixels) at the top of `templates/cwqt.js` |
+| Page titles and descriptions in search results and link previews | `PAGES` in the CONFIGURATION section of `cwqt_visualize.py` |
 | How popup titles are written ("Rutgers Boathouse, Raritan River" / "New Brunswick · New Jersey") | `popup_heading` in `cwqt_visualize.py`. The titles come from the Site name, Waterbody, Borough/State and Neighborhood/Town columns on the Information tab. |
 | The "See raw data" links in site popups | the `results_sheet_url` column of `data/cwqt/CWQT_Sites_GoogleMyMap.csv`, matched to sites by `site_id`. To use a different file or column, change `SITE_LINKS_FILE` / `SITE_LINKS_COLUMN` in `cwqt_visualize.py`. Sites without a link simply don't show one. |
 | The small time-series chart in site popups | `sparkline` in `templates/map.html` |
-| Chart descriptions and page text on the charts page | `templates/charts.html` |
+| The introduction on the Results & Trends page | `templates/charts.html` |
+| Headings, text and order of a season's view | `templates/season-live.html` and `templates/season-summary.html` |
+| Chart descriptions on the All years view | `templates/charts-all-years.html` |
 | The disclosures on the Data Disclosures & Sources page | `templates/data-sources.html` |
-| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Full dates show as "12/18/25", whether they're written as `2025-12-18`, `12/18/2025` or `12/18/25` (Excel changes them when it saves the file); `2019-07` shows as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run), and `[from rainfall file]` the rainfall dates (latest sampling date with PRISM rainfall, and the last download). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
-| The logo | Replace `templates/assets/swim-logo.png`. The script trims empty transparent margins automatically, so any version of the logo works. It's used in the banner and in every chart's footer. |
-| The browser-tab icon (favicon) | Replace `templates/assets/swim-emblem.png`, ideally a square PNG with a transparent background, 512 px or larger. The script makes all the sizes browsers need (`favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`), so there's nothing to convert. |
+| The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Full dates show as "12/18/25", whether they're written as `2025-12-18`, `12/18/2025` or `12/18/25` (Excel changes them when it saves the file); `2019-07` shows as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run), `[from rainfall file]` the rainfall dates (latest sampling date with PRISM rainfall, and the last download), and `[from Bronx River file]` the Bronx River Alliance's (latest sample, and the last time its sheet changed). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
+| Logos, icons and the picture in link previews | the images in `templates/assets/` (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) |
 | Chart fonts and colors | `templates/assets/fonts/` (Poppins), plus `INK`, `SERIES`, etc. in the CONFIGURATION section of `cwqt_visualize.py`. The footer text on each chart is `CHART_FOOTER`. |
 | Basemap choices or the streams overlay | the `BASEMAPS` and `WATERWAYS` lists near the top of the script in `templates/map.html`. `WATERWAYS.minZoom` sets how far in you must zoom before streams appear; each basemap's `streams` says whether choosing it turns the overlay on (Light gray) or off (Streets, Satellite). |
 | How close-together sites and labs are spread apart or grouped ("+N") | `SPREAD` in `templates/map.html` (see [Close-together sites and labs](#close-together-sites-and-labs)) |
@@ -252,13 +315,52 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | The text of a layer's "i" box | that layer's `info` in `data/layers.json` (a list of lines; a line starting with `- ` is a bullet, `**text**` is bold). |
 | Which waterbodies count as creeks, bays or major rivers in the "recovery after rain" chart | `WATERBODY_GROUPS` and `SITE_GROUP_OVERRIDES` in the CONFIGURATION section of `cwqt_visualize.py` |
 | Which green infrastructure types count as vegetated, green-grey or green roofs, and their colors | the `lists` and each layer's `style` in `data/layers.json`. See [Green infrastructure](#green-infrastructure). |
-| The feedback email address | the `mailto:` link of the "Provide Feedback" button in `templates/charts.html` and in `templates/data-sources.html` |
+| The feedback email address | the `mailto:` link of the "Provide Feedback" button in `templates/charts.html`, `templates/data-sources.html` and `templates/_footer.html` |
 | Thresholds, categories, season dates, the wet weather definition | the CONFIGURATION section of `cwqt_visualize.py` (used by the charts *and* the map) |
 
 Words in double curly braces in the templates (e.g. `{{DATA}}`, `{{N_SITES}}`) are filled in by the
 script. Keep them where you want those values to appear.
 
-**Current design** (November 2026), matched to swimmablenyc.org:
+### The Results & Trends page
+This page (`charts.html`) has a view for each season and one for all years. Each is its own web page, so it can be
+linked, texted and found by search engines; the buttons switch between them without reloading.
+
+| View | Page | Content |
+|---|---|---|
+| Current season | `charts.html` | **While samples are coming in:** the latest results by waterbody, the past 30 days beside recent rain, and the season so far (`templates/season-live.html`). **Once 33 days pass without a new sample:** the season's summary (`templates/season-summary.html`). |
+| Past seasons | `season-2025.html`, … | The same summary: a rating for every site, results by waterbody, week by week, dry and wet weather, green infrastructure, and what changed since the season before. |
+| All years | `charts-all-years.html` | The eight charts and the site PDFs (`templates/charts-all-years.html`). |
+
+- **A new season starts** with its first regular-season sample (May 1 or later). Until then, `charts.html`
+  keeps showing the last season's summary. The 33 days are `OFF_SEASON_AFTER_DAYS` in `season_pages.py`.
+  Winter samples (November to April) don't extend a season or start one.
+- **Green infrastructure** is by borough: the 12 months up to DEP's latest data for the current season, and
+  calendar years for past ones.
+- **"Since 2025"** compares only sites rated in both seasons, so a different mix of sites doesn't look like a
+  change in water quality.
+- **To see the page as it would look on another day** (for example, during the season), build it on your
+  computer with `--as-of 2026-07-20`.
+- **To rename the page,** change `CHARTS_TITLE` in the CONFIGURATION section of `cwqt_visualize.py`. The page,
+  the map's button and search results all use it. (`CHARTS_SHORT` is the button on phones.)
+
+### Logos, icons and the link preview
+Replace or add these in `templates/assets/` (PNG, JPG or WebP). The CWQT images and the map picture are found by
+the words in their names, in any order and with or without capitals. The script trims empty margins and makes
+every size that's needed.
+
+| Image | Used for |
+|---|---|
+| `swim-logo.png` | The SWIM logo at the top of every page (computers) and in the footers of charts and PDFs |
+| `swim-emblem.png` (square, transparent, 512 px or larger) | The browser-tab icon, the top of pages on phones, and the bottom of pages |
+| a name with "cwqt" and "logo", or else "cwqt" and "emblem" | The CWQT logo at the top and bottom of pages. Without one, they show "CWQT" as text. |
+| a name with "cwqt" and "black", or else "cwqt" and "emblem" | The app icon on phones' home screens, placed on a white background (without one, it's the SWIM emblem), and the footers of charts and PDFs. There its fine lines are thickened a little so they don't fade; its size and line weight are `CWQT_MARK_SCALE` and `CWQT_MARK_LINES` in `cwqt_visualize.py`. |
+| a name with "map" and "preview" | The picture shown when a link to the portal is texted or posted, at the bottom of the charts and sources pages, and at the top of this README. Best at least 1200 pixels wide and about twice as wide as it's tall. |
+
+A blank or damaged image is skipped. Each run prints which images it used. Phones keep a home-screen icon, and Messages keeps a link's preview, until
+they're made again: after a change, delete the icon and add it again, or send the link in a new message.
+
+### Current design
+As of December 2026, matched to swimmablenyc.org:
 - Poppins font, SWIM navy `#092e6e` with square-cornered buttons, SWIM blue `#0d4ab2` links, cream
   `#f7f7f3` page background.
 - Light gray basemap with the USGS streams and rivers overlay on top, so narrow waterways like the
@@ -266,7 +368,17 @@ script. Keep them where you want those values to appear.
   lake and reservoir at the citywide view. "Streets" and "Satellite" basemaps are also available;
   choosing either turns the streams overlay off (its checkbox can turn it back on), and choosing
   Light gray again turns it back on.
+- Every page starts with the CWQT logo (linked to swimmablenyc.org/cwqt) and the SWIM Coalition logo
+  (linked to swimmablenyc.org), which open in a new tab. On phones, the SWIM swimmer comes first and the
+  CWQT logo is beside it. On the charts and sources pages, this ribbon
+  fades out while scrolling down and returns when scrolling up.
+- The charts and sources pages have their title on a SWIM navy band, and end with a way back to the map, a
+  feedback button, both logos, and a wave with SWIM's credits and social links, like swimmablenyc.org.
 - On phones the legend starts collapsed, button labels shorten, and tap targets are larger.
+- Added to a phone's home screen, the portal opens full screen like an app. The map is sized from the
+  window's real height (`--app-h` in `templates/_head.html`), because iPhones report the wrong height
+  there. Keep the status bar style `default`: `black-translucent` leaves an empty strip at the bottom of
+  the screen. An iPhone reads these settings only when the icon is added.
 - CWQT sites are water droplets with a white outline, colored by category. The legend's Enterococcus
   section appears only while "Show sampling sites" is checked, and its title names the layer being
   shown: "Enterococcus Bacteria Levels (2026 results)", "(Latest 30 Days)" or "(2012–2026)" for all
@@ -275,7 +387,7 @@ script. Keep them where you want those values to appear.
   `cwqt_visualize.py`, so they read the same on the map and in the chart legends.
 - The legend ends with a "Data disclosures & sources" link to `data-sources.html`, which has the
   NJDEP disclaimer, a general data disclaimer, and a table of every data source (layer, source,
-  publisher, link, last updated and retrieved dates). It's styled like the charts page.
+  publisher, link, last updated and retrieved dates). It's styled like the Results & Trends page.
 - Disadvantaged communities (NJ overburdened communities and NYS disadvantaged communities) are
   black outlines with black diagonal hatching and see-through gaps, so features underneath still
   show.
@@ -295,14 +407,20 @@ script. Keep them where you want those values to appear.
 - Where sampling sites or labs would cover each other, they're spread apart or grouped under a "+N"
   badge (see [Close-together sites and labs](#close-together-sites-and-labs)).
 - Charts use Poppins and SWIM navy, with a footer showing the source, the "Data through" date and the
-  SWIM logo. The charts page ends with the SWIM emblem.
-- Site popups: the title and place, the current category, the geometric mean and most recent result,
-  a small chart of every season's geomean (points colored good / advisory / poor), then
-  "See time series & rainfall" (the site's PDF) and "See raw data" (the site's results sheet).
-- The charts page has "Back to the map" and "Provide Feedback" (emails contact@swimmablenyc.org)
-  buttons at the top, and its footer links to this repository. Text in the white boxes on the charts
-  and Data Disclosures & Sources pages fills the box's width.
-- Charts page order: (1) water quality over time, (2) recent water quality by waterbody,
+  CWQT emblem and SWIM logo.
+- Site popups: the title and place, the current category, the geometric mean, its dry- and wet-weather
+  parts as two small bars (colored by category, with a sun and a rain cloud, and a dashed line at the geometric mean, labeled e.g. "2026 avg: 64" or "Historic avg: 200"),
+  the most recent result, a small chart of every season's geomean (points colored good / advisory /
+  poor), then "See time series & rainfall" (the site's PDF) and "See raw data" (the site's results sheet;
+  for the Bronx River Alliance's own sites, the Alliance's sheet).
+- The Results & Trends page has "Back to the map" and "Provide Feedback" (emails contact@swimmablenyc.org)
+  buttons at the top and bottom, and its footer links to this repository. Text in the white boxes on the
+  charts and Data Disclosures & Sources pages fills the box's width.
+- Season views (see [The Results & Trends page](#the-results--trends-page)) are drawn in the page itself, not as images, so
+  they stay sharp on phones; hovering or tapping a mark shows its numbers. In "Week by week", a week with
+  under a quarter of the busiest week's samples is faded, because one or two waterbodies aren't a fair
+  picture of the whole program (`QUIET_WEEK` in `season_pages.py`).
+- Order of the All years view: (1) water quality over time, (2) recent water quality by waterbody,
   (3) rainfall, (4) recovery after rain, (5) green infrastructure installations, (6) the latest 30
   days by waterbody, (7) every site, every season, (8) each site's time series and rainfall.
 - The green infrastructure chart uses the same files, categories and finished/pipeline rule as the
@@ -436,7 +554,7 @@ The vegetated, green-grey and pipeline layers read all four DEP files in `data/g
   Roof", "Rooftop Farm"), decide which layer each `asset_type` belongs to. Finished green roof types go
   to Green Roofs; unfinished ones stay in Pipeline Projects. The two right-of-way infiltration basins
   with grass tops ("…with Grass Top", "…with Combination of Concrete and Grass Top") count as
-  green-grey (since December 2026), on the map and in the charts page's green infrastructure chart. To move a
+  green-grey (since December 2026), on the map and in the Results & Trends page's green infrastructure chart. To move a
   type, cut it from one list and paste it into the other. A type in neither list (including a blank
   one) is drawn as vegetated, and the daily run prints a note naming it so it can be added to a list.
   "Multiple GI Components", "Multiple Assets" and similar mixed projects count as vegetated.
@@ -504,7 +622,7 @@ entries), sorted with the same lists (the New Jersey practice types are at the e
   rain garden and PS 5's porous pavement, both kept from Rutgers (PS 5's downspout planter boxes, only in
   Jersey City's file, stay). Listed each run in `tables/<layer>_merged_duplicates_left_out.csv`.
 - The New Jersey files have no status, so their practices count as finished; the Pipeline Projects layer
-  is NYC only, so it's named "Pipeline Projects (NYC)". The charts page's green infrastructure chart stays
+  is NYC only, so it's named "Pipeline Projects (NYC)". The Results & Trends page's green infrastructure chart stays
   NYC only (it reads only the DEP files).
 
 **Green Roofs.** The `gi_green_roofs` layer combines two sources (plus Jersey City's 14 projects with green roofs):
@@ -585,6 +703,37 @@ first, e.g. at <https://mapshaper.org>: drop in the file (for a shapefile, all o
 
 ---
 
+## Search engines and visit counts
+
+Each page has its own title and description, a picture and title for link previews, and an entry in
+`sitemap.xml`. The map page also describes the portal as a public dataset, so Google Dataset Search can list
+it. Three optional steps go further. Each uses a repository *variable* (Settings → Secrets and variables →
+Actions → Variables); run the workflow after setting one.
+
+**Google Search Console** (free) shows which searches lead to the portal, and gets new pages listed sooner:
+1. At <https://search.google.com/search-console>, add a property of the type "URL prefix":
+   `https://swimcoalition.github.io/CWQT-Data/`.
+2. Choose "HTML tag" and copy only the code inside `content="…"` to a variable named
+   `GOOGLE_SITE_VERIFICATION`. Run the workflow, then press Verify.
+3. Under Sitemaps, submit `sitemap.xml`.
+
+**GoatCounter** (free) counts visits without cookies or tracking people, and can email regular reports:
+1. Create an account at <https://www.goatcounter.com>, choosing a code such as `swim-cwqt`.
+2. Put that code in a variable named `GOATCOUNTER_CODE`.
+3. In GoatCounter's settings, turn on email reports and choose how often.
+
+It counts page views (each season is its own page) and, as events, opened popups, site PDFs, map layers and
+feedback clicks. The Data Disclosures & Sources page says so while it's on.
+
+**A web address of its own,** such as `data.swimmablenyc.org`, is easier to remember and ties the portal to
+SWIM's site in search results. Set it under Settings → Pages → Custom domain, and put the full address in a
+variable named `SITE_URL`. Links to the old address keep working.
+
+A link to the portal from swimmablenyc.org helps search results more than anything in this repository. The
+preview shown when someone shares a link to this *repository* is separate: Settings → General → Social preview.
+
+---
+
 ## Running it on your own computer
 
 ```bash
@@ -594,7 +743,7 @@ pip install -r requirements.txt
 python cwqt_visualize.py CWQT_Master_Data_Sheet.xlsx
 
 # or straight from Google Sheets
-python cwqt_visualize.py --sheet-id <long code from the sheet's URL>
+python cwqt_visualize.py
 ```
 
 Options:
@@ -608,9 +757,14 @@ Options:
 | `--site-pngs` | Also save each site's three charts as PNGs (`…_geomean.png`, `…_samples.png` and `…_rainfall.png`). |
 | `--no-rain-update` | Don't download rainfall; use only what's stored in `data/rainfall/` (e.g. when offline). |
 | `--no-map` | Skip the web pages (map, charts and data sources pages). |
+| `--as-of YYYY-MM-DD` | Build everything as it would have looked on that day, using only samples taken by then. Useful for seeing the Results & Trends page during a season. |
 
 Outputs go to `cwqt_outputs/` (or the `--out` folder). Open `index.html` there in a browser to
 preview the portal before publishing.
+
+The Bronx River Alliance's results come from the stored copy. To update that by hand, download the
+Alliance's sheet as Excel and run `python bronx_river.py --xlsx FILE.xlsx` (add `--check` to only see what
+would change).
 
 ---
 
@@ -653,6 +807,21 @@ Found in November 2026 in the `data/` files:
   Those without a municipality are left out in Passaic County, where the municipality decides. Many
   fields are sparse (only about 12–23% of the outfalls shown have a road name, pipe material, pipe height or receiving area), and a
   few pipe heights look like feet rather than inches (1 in, 0.75 in).
+
+Found in December 2026, comparing the Bronx River Alliance's sheet with the master sheet (the portal uses
+the master sheet's result in each case; `tables/bronx_river_alliance_overlaps.csv` has the full list):
+- 329 of the 348 results in both are the same. The other 19 are worth checking against lab records:
+  - 2024, Hunts Point (7 dates): the Alliance's column for Hunts Point repeats Concrete Plant Park's on all
+    10 dates. The 2 results that only the Alliance's sheet has (October 3 and 17) are left out until it's
+    corrected.
+  - June 10, 2021: 2410 (master) and 241 (Alliance) at Hunts Point, and 4710 and 471 at Starlight Park, so
+    the master sheet may have an extra zero.
+  - August 30, 2018: the results for Hunts Point and the mouth of the river (<10 and 41) are swapped between
+    the two sheets.
+  - May 18, 2023, Hunts Point: 2310 (master) and 10 (Alliance).
+  - 7 more from 2019 to 2023 differ, most of them slightly.
+- In the Alliance's sheet, June 27, 2024 is written "6/27/0204", and June 10, 2021 as June 11. Both are
+  corrected in `data/bronx_river_alliance/fixes.csv`.
 
 Fixed in October 2026: site 160's (Hackensack) positive longitude. The script still checks for this, in case
 it recurs. Rainfall no longer has to be entered by hand (see [Rainfall](#rainfall)).

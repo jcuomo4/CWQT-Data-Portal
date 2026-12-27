@@ -12,7 +12,7 @@ permissions:
   contents: write   # to commit status.json (also keeps the schedule from being paused)
   pages: write      # to publish the site
   id-token: write   # required by the Pages deploy action
-  issues: write     # to open the alert issues (new green infrastructure data, refresh or rainfall problems)
+  issues: write     # to open the alert issues (new Bronx River or green infrastructure data, or a problem)
 
 concurrency:
   group: pages
@@ -41,15 +41,24 @@ jobs:
         continue-on-error: true
         run: python refresh_data.py
 
+      - name: Check for new Bronx River Alliance results
+        # Compares the Alliance's Google Sheet with the copy in data/bronx_river_alliance/ and saves
+        # anything new or changed. A problem here never stops the map: the stored copy is used.
+        continue-on-error: true
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python bronx_river.py
+
       - name: Download the sheet and build the map and charts
         # Also downloads PRISM rainfall for new samples into data/rainfall/ (see rainfall.py).
         id: build
         env:
-          CWQT_SHEET_ID: ${{ secrets.CWQT_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-          # Optional: the master sheet's link to show on the Data Disclosures & Sources page.
-          # Leave the repository variable unset to keep the sheet's address private.
-          CWQT_SHEET_URL: ${{ vars.CWQT_SHEET_URL }}
+          # Optional services, off until these repository variables are set (see "Search engines and
+          # visit counts" in README.md)
+          GOATCOUNTER_CODE: ${{ vars.GOATCOUNTER_CODE }}
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
           set -o pipefail
           python -u cwqt_visualize.py --out build 2>&1 | tee build.log
@@ -65,11 +74,11 @@ jobs:
         # data-quality report stay private.
         run: |
           mkdir -p site
-          cp build/index.html build/charts.html build/data-sources.html build/cwqt.css site/
+          cp build/*.html build/*.css build/cwqt.js build/site.webmanifest build/sitemap.xml site/
           cp build/index.html site/cwqt_map.html   # old address keeps working
-          cp build/*.png build/site_timeseries.pdf site/
+          cp build/*.png build/site_timeseries.pdf site/      # charts and icons
           cp -r build/sites site/
-          cp build/favicon.ico build/favicon-32.png build/apple-touch-icon.png site/ 2>/dev/null || true
+          cp build/favicon.ico site/ 2>/dev/null || true
           if [ -d build/layers ]; then cp -r build/layers site/; fi
           if [ -d build/assets ]; then cp -r build/assets site/; fi
 
@@ -95,9 +104,9 @@ jobs:
 
       - name: Record new data / keep the schedule active
         # GitHub pauses scheduled workflows after 60 days without a commit.
-        # This commits status.json whenever new data arrives (with any new rainfall and green
-        # infrastructure files), and an empty "keep-alive" commit if 45 days pass without one
-        # (e.g. off-season).
+        # This commits status.json whenever new data arrives (with any new Bronx River Alliance results,
+        # rainfall and green infrastructure files), and an empty "keep-alive" commit if 45 days pass
+        # without one (e.g. off-season).
         run: |
           cp build/status.json status.json
           git config user.name "github-actions[bot]"
@@ -106,6 +115,8 @@ jobs:
           git diff --cached --quiet || new_data=yes
           git add -A data/rainfall
           git diff --cached --quiet -- data/rainfall || new_rain=yes
+          git add -A data/bronx_river_alliance
+          git diff --cached --quiet -- data/bronx_river_alliance || new_river=yes
           git add -A data/green_infrastructure data/refresh_state.json data/data_sources.csv
           age_days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
           if ! git diff --cached --quiet; then
@@ -113,6 +124,7 @@ jobs:
             if [ -n "$new_data" ]; then
               msg="Data updated: $(python -c "import json;d=json.load(open('status.json'));print(d['data_through'], d['samples'], 'samples')")"
             fi
+            if [ -n "$new_river" ]; then msg="$msg; Bronx River Alliance results updated"; fi
             if [ -n "$new_rain" ]; then msg="$msg; rainfall updated"; fi
             if [ -f refresh_summary.txt ]; then msg="$msg; refreshed $(cat refresh_summary.txt)"; fi
             git commit -m "$msg"
@@ -122,8 +134,9 @@ jobs:
           git push
 
       - name: Send alerts
-        # Opens a GitHub issue (which GitHub emails) if new green infrastructure data was downloaded,
-        # or if a refresh or the rainfall update keeps failing. See "The daily update" in README.md.
+        # Opens a GitHub issue (which GitHub emails) if the Bronx River Alliance's results changed or new
+        # green infrastructure data was downloaded, or if one of the updates failed. See "The daily
+        # update" in README.md.
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
@@ -131,5 +144,8 @@ jobs:
           ASSIGNEES: ${{ vars.CWQT_ALERT_ASSIGNEES }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
         run: |
-          python refresh_data.py --alert
-          python rainfall.py --alert
+          failed=0
+          python bronx_river.py --alert || failed=1      # a problem with one doesn't stop the others
+          python refresh_data.py --alert || failed=1
+          python rainfall.py --alert || failed=1
+          exit $failed

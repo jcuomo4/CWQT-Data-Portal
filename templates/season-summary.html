@@ -1,0 +1,45 @@
+<!--
+  Charts page: a finished season (every past season, and the current one once sampling ends).
+  season_pages.py fills in the double-curly placeholders. The headings, text and order are plain HTML:
+  edit them freely.
+-->
+<section class="season-head">
+  <h2>{{SEASON}} season</h2>
+  <p class="lead">{{LEAD}}</p>
+  <a class="btn" href="index.html#season={{SEASON}}">See the {{SEASON}} results on the map</a>
+</section>
+
+<section class="open" id="ratings">
+  <h3>How each site did</h3>
+  <p>Each drop is a sampling site, rated by the geometric mean of its samples for the season. {{RATINGS_TEXT}}</p>
+  {{RATINGS}}
+</section>
+
+<section class="card" id="waterbodies">
+  <h3>Results by waterbody</h3>
+  <p>Cleanest first. The large dot is the geometric mean of every sample in the waterbody (hollow with fewer than
+    {{MIN_N}} samples), and the small dots are its sites. {{SINCE_TEXT}} Open a waterbody to see its sites.</p>
+  {{WATERBODIES}}
+</section>
+
+<section class="card" id="weeks">
+  <h3>Week by week</h3>
+  <p>The share of samples in each range every week, above the rain that fell in the 72 hours before sampling.
+    {{WEEKS_TEXT}}</p>
+  {{WEEKS}}
+</section>
+
+<div class="pair">
+  <section class="card" id="weather">
+    <h3>Dry and wet weather</h3>
+    <p>{{DRY_WET_TEXT}}</p>
+    {{DRY_WET}}
+  </section>
+  <section class="card" id="gi">
+    <h3>{{GI_TITLE}}</h3>
+    <p>{{GI_TEXT}}</p>
+    {{GI_CHART}}
+  </section>
+</div>
+
+{{CHANGES}}

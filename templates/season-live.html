@@ -1,0 +1,51 @@
+<!--
+  Charts page: the current season while samples are still coming in. It gives way to season-summary.html
+  when 33 days pass without a new sample. season_pages.py fills in the double-curly placeholders. The
+  headings, text and order are plain HTML: edit them freely.
+-->
+<section class="season-head">
+  <h2>{{SEASON}} season so far</h2>
+  <p class="lead">{{LEAD}}</p>
+  <a class="btn" href="index.html#season={{SEASON}}">See the {{SEASON}} results on the map</a>
+</section>
+
+<section class="card" id="latest">
+  <h3>Latest results by waterbody</h3>
+  <p>Each waterbody's most recent sampling day, cleanest first. Small dots are that day's results at each site, and the
+    large dot is their geometric mean. Open a waterbody to see its sites.</p>
+  {{LATEST}}
+</section>
+
+<div class="pair">
+  <section class="card" id="past-30-days">
+    <h3>The past 30 days</h3>
+    <p>Each drop is a site, rated by the geometric mean of its samples from {{WINDOW}}. A dashed outline means fewer
+      than {{MIN_N}} samples, so that rating is only a rough guide.</p>
+    {{RATINGS_30}}
+  </section>
+  <section class="card" id="recent-rain">
+    <h3>Rain and results</h3>
+    <p>How much it rained before each of the latest sampling days, and how many samples were over {{LIMIT}}.</p>
+    {{RECENT}}
+  </section>
+</div>
+
+<section class="card" id="weeks">
+  <h3>The season so far</h3>
+  <p>{{SO_FAR}} The bars show the share of samples in each range every week, above the rain that fell in the 72 hours
+    before sampling.</p>
+  {{WEEKS}}
+</section>
+
+<div class="pair">
+  <section class="card" id="weather">
+    <h3>Dry and wet weather</h3>
+    <p>{{DRY_WET_TEXT}}</p>
+    {{DRY_WET}}
+  </section>
+  <section class="card" id="gi">
+    <h3>{{GI_TITLE}}</h3>
+    <p>{{GI_TEXT}}</p>
+    {{GI_CHART}}
+  </section>
+</div>

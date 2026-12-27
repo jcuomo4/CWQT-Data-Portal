@@ -3,16 +3,13 @@
   CWQT Data Portal: map page template.
   cwqt_visualize.py fills in the placeholders in double curly braces
   and saves the result as index.html.
-  Edit freely: the layout and wording are here, the shared look is in cwqt.css.
+  Edit freely: the layout and wording are here, the shared look is in cwqt.css. The logos and <head>
+  are shared with the other pages: _brand.html and _head.html.
 -->
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Community Water Quality Testing Data Portal · SWIM Coalition</title>
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+{{HEAD}}
+{{STRUCTURED_DATA}}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="cwqt.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -21,7 +18,10 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.css">
 <script src="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.js"></script>
 <style>
-  body.map-page { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  /* Fixed in place at the window's real height (--app-h, set in _head.html), so nothing slides under a
+     phone's status bar or off the bottom of the screen */
+  html { background: #fff; }
+  body.map-page { position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%); display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
   #map { flex: 1; min-height: 0; background: #e4e7e8; font-family: var(--font-body); }
 
   /* Layers dropdown */
@@ -29,7 +29,7 @@
   .layers-panel {
     position: absolute; right: 0; top: calc(100% + 8px);
     width: 300px; max-width: calc(100vw - 20px);
-    max-height: calc(100vh - var(--banner-h) - 24px); overflow-y: auto;
+    max-height: calc(var(--app-h, 100vh) - var(--banner-h) - 24px); overflow-y: auto;
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
     box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 4px 0;
   }
@@ -64,7 +64,7 @@
   .layer-group > summary .group-info { margin-left: auto; font-weight: 700; }
   /* The box the "i" button opens */
   .info-pop { position: fixed; z-index: 2000; top: calc(var(--banner-h) + 12px); left: 50%; transform: translateX(-50%);
-              width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - var(--banner-h) - 32px); overflow-y: auto;
+              width: 400px; max-width: calc(100vw - 24px); max-height: calc(var(--app-h, 100vh) - var(--banner-h) - 32px); overflow-y: auto;
               background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
               box-shadow: 0 8px 28px rgba(0, 0, 0, .25); padding: 14px 16px 12px; font: 13px/1.45 var(--font-body); color: var(--ink); }
   .info-pop[hidden] { display: none; }
@@ -82,7 +82,7 @@
   /* Map panels (legend) */
   .panel { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
   .legend { padding: 10px 12px; max-width: 250px; font: 12px/1.4 var(--font-body); color: var(--ink);
-            max-height: calc(100vh - var(--banner-h) - 130px); overflow-y: auto; }
+            max-height: calc(var(--app-h, 100vh) - var(--banner-h) - 130px); overflow-y: auto; }
   .legend > summary { display: flex; align-items: center; gap: 6px; font-weight: 700; }
   .legend .muted { color: var(--ink-2); }
   .legend .row { margin: 3px 0; }
@@ -92,6 +92,10 @@
   .full-link { display: block; padding: 6px 10px; font: 600 12px var(--font-body); color: var(--brand); text-decoration: none; }
   .full-link:hover { color: var(--link); }
   .leaflet-bar a { color: var(--ink); }
+  /* Keep the scale, buttons and legend clear of a phone's home bar and rounded corners */
+  .leaflet-bottom { bottom: env(safe-area-inset-bottom); }
+  .leaflet-left { left: env(safe-area-inset-left); }
+  .leaflet-right { right: env(safe-area-inset-right); }
 
   /* Popups */
   .leaflet-popup-content { margin: 12px 14px; font: 12px/1.4 var(--font-body); color: var(--ink); }
@@ -100,8 +104,24 @@
   .pop .muted { color: var(--ink-2); }
   .pop table { border-collapse: collapse; width: 100%; }
   .pop td { padding: 1px 0; vertical-align: top; }
-  .pop td:first-child { padding-right: 10px; }
+  .pop td:first-child { padding-right: 10px; min-width: 122px; }
   .pop svg:not(.sw) { width: 100%; height: auto; display: block; }
+  /* Dry and wet weather bars under the geometric mean */
+  .pop .gm-line { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; margin-bottom: 4px; }
+  .pop .wx-row { display: grid; grid-template-columns: 18px 26px minmax(0, 1fr) 44px; align-items: center; gap: 6px; height: 20px; }
+  .pop .wx-row svg { width: 18px; height: 18px; }
+  .pop .wx-bar { position: relative; height: 12px; border-left: 1px solid #b9c1cf; }
+  .pop .wx-bar i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+  .pop .wx { position: relative; padding-top: 19px; }
+  /* The geometric mean across both bars: a dashed line on a white edge, so it shows on any color */
+  .pop .wx-mean { position: absolute; left: 56px; right: 50px; top: 0; bottom: -1px; pointer-events: none; }
+  .pop .wx-mean s { position: absolute; top: 14px; bottom: 0; width: 6px; margin-left: -3px; text-decoration: none;
+    background: repeating-linear-gradient(var(--brand) 0 5px, transparent 5px 8px) center / 2px 100% no-repeat, rgba(255, 255, 255, .9); }
+  .pop .wx-mean b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 0 5px; border-radius: 3px;
+    background: var(--brand); color: #fff; font-size: 11px; line-height: 15px; font-weight: 600; white-space: nowrap; }
+  .pop .wx-row b { text-align: right; font-variant-numeric: tabular-nums; }
+  .pop .wx-row small { grid-column: 3 / -1; font-size: 11.5px; color: var(--ink-2); }
+  .pop .wx-note { margin: 1px 0 6px 56px; font-size: 11px; color: var(--ink-2); }
   .pop-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 8px; }
   .ts-link { display: inline-block; font-weight: 600; text-decoration: none; }
   .lab-icon { background: none; border: 0; }
@@ -130,17 +150,12 @@
 <body class="map-page">
 
 <header class="banner">
-  <div class="brand">
-    <a href="https://www.swimmablenyc.org/">
-        <img class="logo" src="{{LOGO_URL}}" alt="SWIM Coalition"
-             onerror="this.outerHTML='<span class=&quot;logo-text&quot;>SWIM Coalition</span>'">
-    </a>
-    <h1>Community Water Quality Testing Data Portal</h1>
-</div>
-  <nav class="actions">
-    <a class="btn" id="charts-btn" href="charts.html" title="See all charts and graphics">
+  {{BRAND}}
+  <h1 class="sr-only">Community Water Quality Testing Data Portal: water quality map of New York City waterways</h1>
+  <nav class="actions" aria-label="Portal">
+    <a class="btn" id="charts-btn" href="charts.html" title="See each season's results in charts">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 14h12M4 11V7M8 11V3M12 11V6"/></svg>
-      <span class="long">Charts &amp; Graphics</span><span class="short">Charts</span>
+      <span class="long">{{CHARTS_TITLE}}</span><span class="short">{{CHARTS_SHORT}}</span>
     </a>
     <div class="layers-menu">
       <button class="btn primary" id="layers-btn" type="button" aria-expanded="false" aria-controls="layers-panel">
@@ -152,7 +167,17 @@
   </nav>
 </header>
 
-<div id="map" role="region" aria-label="Map of CWQT sampling sites"></div>
+<div id="map" role="region" aria-label="Map of CWQT sampling sites">
+  <!-- For search engines and anyone without JavaScript; the map replaces it -->
+  <noscript>
+    <div style="padding: 24px; max-width: 70ch; font-size: 16px">
+      <p>This map shows Enterococcus bacteria results from {{N_SITES}} sites sampled by community scientists since {{FIRST_SEASON}},
+        in the Community Water Quality Testing program facilitated by the SWIM Coalition. It needs JavaScript to run.</p>
+      <p>Waterbodies sampled: {{WATERBODIES}}.</p>
+      <p><a href="charts.html">See the results in charts</a> or <a href="data-sources.html">read about the data</a>.</p>
+    </div>
+  </noscript>
+</div>
 <div class="info-pop" id="info-pop" role="dialog" aria-labelledby="info-title" hidden>
   <button class="info-close" id="info-close" type="button" aria-label="Close">&times;</button>
   <h2 id="info-title"></h2>
@@ -263,7 +288,25 @@
   const hatchSvg = (line, border) =>
     `<svg class="sw" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="#fff"/><path d="M1 7L7 1M1 11L11 1M5 11L11 5" stroke="${line}" stroke-width="1.2"/><rect x="1" y="1" width="10" height="10" fill="none" stroke="${border}" stroke-width="1.5" stroke-dasharray="2.5 1.5"/></svg>`;
 
+  // Sun and rain cloud, for the dry and wet weather bars
+  const sunSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.8" fill="#fab219"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7" stroke="#d98e00" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>';
+  const rainSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.6 12.2a3.6 3.6 0 0 1-.3-7.2 4.9 4.9 0 0 1 9.4.9 3.2 3.2 0 0 1-.2 6.3z" fill="#8a9ab8"/><path d="M6.6 14.4l-.9 2.6M10.3 14.4l-.9 2.6M14 14.4l-.9 2.6" stroke="#0d4ab2" stroke-width="1.7" stroke-linecap="round"/></svg>';
+
   // ---------- popup ----------
+  // Two bars on one scale starting at 0: the geometric mean in dry and in wet weather, colored good /
+  // advisory / poor. The dashed line across both, with its value on top, is the geometric mean of all
+  // the samples: the number in the line above the bars.
+  function weatherBars(avgLabel, gm, dry, nDry, wet, nWet) {
+    if (!nDry && !nWet) return "";
+    const top = Math.max(gm || 0, dry || 0, wet || 0);
+    const row = (icon, name, v, n) => `<div class="wx-row">${icon}<span>${name}</span>` + (n
+      ? `<span class="wx-bar" title="${name} weather: ${fmt(v)} MPN/100 ml, ${n} sample${n !== 1 ? "s" : ""}"><i style="width:${(100 * v / top).toFixed(1)}%;background:${C.colors[category(v)]}"></i></span><b>${fmt(v)}</b>`
+      : `<small>No samples yet</small>`) + `</div>`;
+    return `<div class="wx">${row(sunSvg, "Dry", dry, nDry)}${row(rainSvg, "Wet", wet, nWet)}` +
+      `<div class="wx-mean"><s style="left:${(100 * gm / top).toFixed(1)}%"><b>${esc(avgLabel)}: ${fmt(gm)}</b></s></div></div>` +
+      `<div class="wx-note">${nDry} dry, ${nWet} wet samples</div>`;
+  }
+
   function sparkline(pts) {
     // Seasonal geomean by year: points colored good / advisory / poor, a tick for every
     // season and a label every other year.
@@ -296,9 +339,9 @@
     return s + "</svg>";
   }
 
-  function popup(r, layerLabel) {
-    const [id, gm, n, pct, gmd, nd, gmw, nw, first, last, lastMpn] = r;
-    const [title, place, decCls, , , njCls] = D.sites[id];
+  function popup(r, layerLabel, avgLabel) {
+    const [id, gm, n, pct, gmd, nd, gmw, nw, first, last, lastMpn, nPartner] = r;
+    const [title, place, decCls, , , njCls, siteLabel] = D.sites[id];
     const cat = category(gm);
     // A site with an NJ DEP class shows only that; otherwise its NYS DEC class.
     const [agency, cls, crit] = njCls ? ["NJ DEP", njCls, (C.njCrit || {})[njCls]]
@@ -306,21 +349,23 @@
     let critRow = "";
     if (crit) critRow = `<tr><td>${agency} class ${esc(cls)} criteria</td><td>geomean ≤ ${crit[0]}, ≤10% of samples over ${crit[1]}</td></tr>`;
     else if (cls) critRow = `<tr><td>${agency} class</td><td>${esc(cls)}</td></tr>`;
-    const wetdry = (nd || nw) ? `<tr><td>Geomean, dry / wet weather</td><td>${fmt(gmd)} (n=${nd}) / ${fmt(gmw)} (n=${nw})</td></tr>` : "";
+    // Samples from a partner's own monitoring (the Bronx River Alliance), credited here
+    const partner = nPartner ? `<tr><td colspan="2" class="muted">${nPartner === n ? "Data from the" : `Includes ${nPartner} from the`} ${esc(D.partner)}</td></tr>` : "";
     const few = n < C.minN ? `<div class="muted" style="margin-top:4px">Only ${n} sample${n !== 1 ? "s" : ""}; a geomean needs ≥${C.minN} to compare with standards.</div>` : "";
     const pdf = D.pdfs[id] ? `<a class="ts-link" href="${esc(D.pdfs[id])}" target="_blank" rel="noopener">See time series &amp; rainfall →</a>` : "";
     const raw = D.raw && D.raw[id] ? `<a class="ts-link" href="${esc(D.raw[id])}" target="_blank" rel="noopener">See raw data →</a>` : "";
     return `<div class="pop">
       <div class="name">${esc(title)}</div>
-      <div class="muted" style="margin-bottom:6px">${esc(place)} · Site ID ${id}</div>
+      <div class="muted" style="margin-bottom:6px">${esc(place)} · ${esc(siteLabel)}</div>
       <div style="margin-bottom:6px">${dropSvg(C.colors[cat], { w: 10 })}<b>${esc(C.labels[cat].split(":")[0])}</b> <span class="muted">(${esc(layerLabel)})</span></div>
+      <div class="gm-line"><span>Geometric mean</span><span>${fmt(gm)} MPN/100 ml</span></div>
+      ${weatherBars(avgLabel, gm, gmd, nd, gmw, nw)}
       <table>
-        <tr style="font-weight:700"><td>Geometric mean</td><td>${fmt(gm)} MPN/100 ml</td></tr>
         <tr><td>Most recent result</td><td>${fmt(lastMpn)} on ${dLong(last)}</td></tr>
         <tr><td>Samples</td><td>${n.toLocaleString("en-US")} &nbsp;<span class="muted">${span(first, last)}</span></td></tr>
         <tr><td>Samples over ${C.limit}</td><td>${pct}%</td></tr>
-        ${wetdry}
         ${critRow}
+        ${partner}
       </table>${few}
       <div class="muted" style="margin-top:8px">Seasonal geomean, all years (overall ${fmt(D.overall[id])}):</div>
       ${sparkline(D.trend[id] || [])}
@@ -333,7 +378,15 @@
   const map = L.map("map", { zoomControl: false, maxZoom: 18, tapTolerance: 20,
                              gestureHandling: embedded && !!L.Map.GestureHandling });
   window.cwqtMap = map;                  // handy for debugging in the browser console
-  map.fitBounds(D.bounds, { padding: [10, 10] });
+  // The map opens on the program's sites. A season with sites beyond them (the Bronx River Alliance's in
+  // Westchester) zooms out to include those, unless the visitor has already moved the map.
+  let bounds = L.latLngBounds(D.bounds);
+  function layerBounds(i) {
+    const b = L.latLngBounds(D.bounds);
+    D.layers[i].rows.forEach(r => b.extend([D.sites[r[0]][3], D.sites[r[0]][4]]));
+    return b;
+  }
+  map.fitBounds(bounds, { padding: [10, 10] });
   // Embedded pages are often created before their box has its final size (a box with no
   // height makes the map zoom all the way in). Re-fit to all sites whenever the box changes
   // size, until the visitor moves the map themselves.
@@ -345,7 +398,7 @@
       const s = document.getElementById("map").getBoundingClientRect();
       if (s.width < 50 || s.height < 50) return;
       map.invalidateSize();
-      if (!userMoved) map.fitBounds(D.bounds, { padding: [10, 10] });
+      if (!userMoved) map.fitBounds(bounds, { padding: [10, 10] });
     }).observe(document.getElementById("map"));
   }
   // Bottom-left: scale bar, with the zoom buttons stacked above it
@@ -408,7 +461,7 @@
       g._items.push({ m, group: g, home: L.latLng(s[3], s[4]), key: `s${id}`, kind: "site", rank: n, name: s[0] });
       if (canHover) m.bindTooltip(esc(s[0]));
       m.on("popupopen", () => m.closeTooltip());
-      m.bindPopup(() => popup(r, layer.label), {
+      m.bindPopup(() => popup(r, layer.label, layer.avg), {
         maxWidth: Math.min(320, window.innerWidth - 50),
         autoPanPaddingTopLeft: [12, 12], autoPanPaddingBottomRight: [12, 12] });
       m.addTo(g);
@@ -420,6 +473,13 @@
     if (cwqtOn) cwqtLayer = buildCwqt(cwqtIndex).addTo(map);
     restack();
     updateLegend();
+  }
+
+  function reframe() {
+    const b = layerBounds(cwqtIndex);
+    if (b.equals(bounds)) return;
+    bounds = b;
+    if (!userMoved) map.fitBounds(bounds, { padding: [10, 10] });
   }
 
   // ---------- extra layers ----------
@@ -933,7 +993,7 @@
   }
   panel.addEventListener("change", e => {
     const t = e.target;
-    if (t.name === "cwqt") { cwqtIndex = Number(t.value); markSelected("cwqt"); showCwqt(); map.closePopup(); }
+    if (t.name === "cwqt") { cwqtIndex = Number(t.value); markSelected("cwqt"); showCwqt(); map.closePopup(); reframe(); }
     else if (t.name === "basemap") {
       const b = BASEMAPS[Number(t.value)], ww = document.getElementById("waterways-on");
       setBasemap(Number(t.value)); markSelected("basemap");
@@ -1074,6 +1134,23 @@
     box.innerHTML = html;
   }
 
+  // ---------- visit counts (only if GOATCOUNTER_CODE is set; see README.md) ----------
+  // Which features get used: a site's popup, its PDF, each map layer. Nothing about the visitor.
+  const track = (path, title) => { if (window.goatcounter && goatcounter.count) goatcounter.count({ path, title, event: true }); };
+  map.on("popupopen", () => track("map-popup", "Opened a popup on the map"));
+  panel.addEventListener("change", e => {
+    if (!e.target.checked) return;
+    const m = /^extra-(\d+)$/.exec(e.target.id || "");
+    if (m) track(`map-layer-${EXTRA[m[1]].id}`, `Map layer: ${EXTRA[m[1]].name}`);
+    else if (e.target.matches(".group-check")) {
+      const name = e.target.getAttribute("aria-label").replace(/^Show all | layers$/g, "");
+      track(`map-group-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`, `Map layers: all ${name}`);
+    }
+  });
+  document.addEventListener("click", e => {
+    if (e.target.closest && e.target.closest('a[href^="sites/"]')) track("open-site-pdf", "Opened a site's PDF");
+  });
+
   // ---------- start ----------
   setBasemap(0);
   setWaterways(WATERWAYS.on);
@@ -1083,7 +1160,18 @@
   map.on("zoomend", updateHint);
   document.getElementById("waterways-on").addEventListener("change", updateHint);
   updateHint();
+  function seasonFromLink() {         // index.html#season=2023 opens the 2023 season (used by the charts page)
+    const m = location.hash.match(/season=(\d{4})/), i = m ? D.layers.findIndex(l => l.name === `${m[1]} season`) : -1;
+    if (i < 0 || i === cwqtIndex) return;
+    const input = panel.querySelector(`input[name="cwqt"][value="${i}"]`);
+    input.checked = true;
+    const nested = input.closest("details.subgroup");
+    if (nested) nested.open = true;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   showCwqt();
+  seasonFromLink();
+  addEventListener("hashchange", seasonFromLink);
   map.on("moveend", syncExtra);      // also fires after zooming
   EXTRA.forEach((l, i) => { if (l.on) { document.getElementById(`extra-${i}`).checked = true; toggleExtra(i, true); } });
   updateGroupChecks();

@@ -1,0 +1,5 @@
+sheet_date,site_code,if_result,use_date,use_result,leave_out,reason
+6/27/0204,,,2024-06-27,,,"Mistyped year. The row sits between June 13 and July 11, 2024, and the CWQT master sheet has matching results for June 27, 2024."
+2021-06-11,,,2021-06-10,,,"That year's CWQT sampling day was Thursday, June 10. The results for both Soundview Park sites are the same as the master sheet's for June 10."
+2024-10-03,BR-SWS-16,110,,,yes,"The sheet's 2024 column for Hunts Point repeats Concrete Plant Park's (BR-SWS-15) on all 10 dates, so this isn't Hunts Point's own result."
+2024-10-17,BR-SWS-16,146,,,yes,"The sheet's 2024 column for Hunts Point repeats Concrete Plant Park's (BR-SWS-15) on all 10 dates, so this isn't Hunts Point's own result."
