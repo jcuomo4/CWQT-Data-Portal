@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  CWQT Data Portal: Data Disclosures & Sources page template.
+  CWQT Data Portal: Data Sources & Disclosures page template.
   cwqt_visualize.py fills in the placeholders written in double curly braces and saves this as
   data-sources.html. The source tables come from data/data_sources.csv; the disclosures below are
   plain text: edit them freely.
@@ -66,27 +66,50 @@
 </header>
 
 <div class="band">
-  <div class="wrap"><h1>Data Disclosures &amp; Sources</h1></div>
+  <div class="wrap"><h1>Data Sources &amp; Disclosures</h1></div>
 </div>
 <svg class="wave under-band" viewBox="0 0 1392 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0 1.5C139 1.5 209 20 348 20S557 1.5 696 1.5 905 20 1044 20s209-18.5 348-18.5V0H0Z"/></svg>
 
 <main class="wrap">
 
+  <section class="part" id="sources">
+    <h2>Data Sources</h2>
+    <div class="card">
+    {{SOURCES}}
+    </div>
+  </section>
+
   <section class="part" id="disclosures">
     <h2>Disclosures</h2>
     <div class="card">
+    <h3 id="data-accuracy">Data Accuracy</h3>
     <p>The data used in this portal may be updated, corrected, or refreshed by the original publishers at
       any time. While the SWIM Coalition strives to provide useful and updated information, we cannot
       guarantee completeness or accuracy of the data. For in-depth data analysis, please visit the 
       <a href="https://docs.google.com/spreadsheets/d/1813b2nagaxZ80xRfyMZNNKySZOitro5Nt7W4E9WNQDA/edit?pli=1&gid=1924583806#gid=1924583806" 
       target="_blank" rel="noopener">CWQT Master Data Sheet</a> and refer to the notes column for any disclosed anomalies in the data.</p>
+    <h3 id="njdep-data">NJDEP Data</h3>
     <p>This portal contains New Jersey Department of Environmental Protection (NJDEP) Geographic
       Information System digital data, but this secondary product has not been verified by NJDEP and is
-      not state-authorized or endorsed. {{NJ_AREA}}</p>
+      not state-authorized or endorsed. The map's NJDEP layers are:</p>
+    <!-- Same names and links as these layers' rows in data/data_sources.csv: change both together -->
+    <ul class="cites">
+      <li><b>Outfalls:</b>
+        <a href="https://njogis-newjersey.opendata.arcgis.com/datasets/njdep::combined-sewer-overflow-cso-for-new-jersey/about" target="_blank" rel="noopener">Combined Sewer Overflow (CSO) for New Jersey</a></li>
+      <li><b>Outfalls:</b>
+        <a href="https://gisdata-njdep.opendata.arcgis.com/datasets/njdep::outfalls-in-new-jersey-njdep-ms4-inventory-and-mapping/about" target="_blank" rel="noopener">Outfalls in New Jersey, NJDEP MS4 Inventory and Mapping</a></li>
+      <li><b>Future 100-Year Flood Zone (climate-adjusted):</b>
+        <a href="https://www.arcgis.com/home/item.html?id=d5ac1d8353b946b7ab67d4bc04ae9f3c" target="_blank" rel="noopener">Tidal Climate Adjusted Flood Elevation (CAFE SLR 4ft) for New Jersey</a></li>
+      <li><b>NJ Overburdened Communities:</b>
+        <a href="https://njogis-newjersey.opendata.arcgis.com/datasets/njdep::overburdened-communities-under-the-new-jersey-environmental-justice-law-current/about" target="_blank" rel="noopener">Overburdened Communities under the New Jersey Environmental Justice Law (Current)</a></li>
+    </ul>
+    <p>{{NJ_AREA}}</p>
+    <h3 id="flood-maps">Flood Maps</h3>
     <p>The flood maps shown in this portal are for general awareness and planning. They are not the official
       maps used for flood insurance, permits or building requirements. The "i" button next to each flood
       layer on the map explains what assumptions are used.</p>
-    <p id="nj-green-infrastructure">No statewide inventory of green infrastructure is published for New Jersey,
+    <h3 id="nj-green-infrastructure">Green Infrastructure (NJ)</h3>
+    <p>No statewide inventory of green infrastructure is published for New Jersey,
       so the map's New Jersey green infrastructure is not comprehensive. The data shown was obtained from the 
       following sources: the Rutgers Cooperative Extension
       Water Resources Program's database of projects it has supported with design assistance or funding
@@ -98,13 +121,6 @@
       stormwater facilities, including green infrastructure, so more complete data may become available as
       that mapping is finished.</p>
     {{VISIT_COUNTS}}
-    </div>
-  </section>
-
-  <section class="part" id="sources">
-    <h2>Data Sources</h2>
-    <div class="card">
-    {{SOURCES}}
     </div>
   </section>
 

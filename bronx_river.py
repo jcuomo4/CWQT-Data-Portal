@@ -18,7 +18,7 @@ Files in data/bronx_river_alliance/
   fixes.csv       corrections for known mistakes in the sheet (a mistyped date, a copied column).
                   Each applies only while the sheet still has the mistake.
   CHANGE_LOG.md   every update, newest first
-  last_update.json  when the sheet last changed (shown on the Data Disclosures & Sources page)
+  last_update.json  when the sheet last changed (shown on the Data Sources & Disclosures page)
 
 How the results are combined with the CWQT master sheet (see results_for_portal and
 add_partner_results in cwqt_visualize.py)
@@ -390,7 +390,7 @@ def _save_state(new: pd.DataFrame, now: datetime):
 
 
 def last_download() -> str:
-    """When the stored copy last changed (YYYY-MM-DD, New York time), for the Data Sources page."""
+    """When the stored copy last changed (YYYY-MM-DD, New York time), for the Data Sources & Disclosures page."""
     try:
         t = json.loads(STATE_FILE.read_text(encoding="utf-8"))["downloaded"]
         return f"{datetime.fromisoformat(t.replace('Z', '+00:00')).astimezone(NY):%Y-%m-%d}"

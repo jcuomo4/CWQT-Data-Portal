@@ -1054,7 +1054,7 @@
     document.getElementById("info-title").textContent = meta.name;
     // The info text is written (and escaped) by the script from layers.json
     document.getElementById("info-body").innerHTML = meta.info +
-      `<a class="info-link" href="${esc(meta.infoLink || "data-sources.html")}">Data disclosures &amp; sources →</a>`;
+      `<a class="info-link" href="${esc(meta.infoLink || "data-sources.html")}">Data sources &amp; disclosures →</a>`;
     infoPop.hidden = false;
     infoFrom = from; from.setAttribute("aria-expanded", "true");
     document.getElementById("info-close").focus();
@@ -1089,7 +1089,7 @@
         `<summary>${chev}Legend</summary>
          <div id="legend-cwqt"></div>
          <div id="legend-extra"></div>
-         <div style="margin-top:8px"><a id="sources-link" href="data-sources.html">Data disclosures &amp; sources</a></div>`;
+         <div style="margin-top:8px"><a id="sources-link" href="data-sources.html">Data sources &amp; disclosures</a></div>`;
       L.DomEvent.disableClickPropagation(d);
       L.DomEvent.disableScrollPropagation(d);
       return d;

@@ -49,9 +49,9 @@ Results entered in the master sheet automatically appear on the map the next mor
 | `topic_pages.py` | Used by `cwqt_visualize.py` to write the same page's All years view: the topics and their charts. |
 | `waterbody_kinds.py` | The types of waterbody that the All years view compares (open coast, major rivers, tidal creeks, lakes…), which waterbodies and sites are in each, and the sentence that explains each one. |
 | `bronx_river.py` | Run by the daily job before the build: compares the Bronx River Alliance's Google Sheet with the copy in `data/bronx_river_alliance/`, saves anything new or changed, and sends an alert listing it (see [Bronx River Alliance results](#bronx-river-alliance-results)). |
-| `templates/` | The web pages' design: `map.html` (map page), `charts.html` with `season-live.html`, `season-summary.html` and `charts-all-years.html`, which it's filled from (Results & Trends page), `data-sources.html` (Data Disclosures & Sources page), the parts every page shares (`_brand.html`, `_footer.html`, `_head.html`), the styles (`cwqt.css`, and `charts.css` for the Results & Trends page) and `cwqt.js` (the ribbon, chart tooltips and season buttons). The page itself is published as `results.html`; its template kept the name `charts.html`. Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
+| `templates/` | The web pages' design: `map.html` (map page), `charts.html` with `season-live.html`, `season-summary.html` and `charts-all-years.html`, which it's filled from (Results & Trends page), `data-sources.html` (Data Sources & Disclosures page), the parts every page shares (`_brand.html`, `_footer.html`, `_head.html`), the styles (`cwqt.css`, and `charts.css` for the Results & Trends page) and `cwqt.js` (the ribbon, chart tooltips and season buttons). The page itself is published as `results.html`; its template kept the name `charts.html`. Edit these to change how the portal looks; see [Changing the look](#changing-the-look-of-the-portal). |
 | `templates/assets/` | Images and fonts: `swim-logo.png` (page tops and chart footers), `swim-emblem.png` (browser-tab icon, page bottoms), the CWQT logo or emblem, the map picture for link previews (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) and `fonts/` (Poppins, used in the charts; free under the SIL Open Font License, see `OFL-LICENSE.txt`). |
-| `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Disclosures & Sources page. See [Map layers](#map-layers). |
+| `data/` | Extra map layers, one folder per kind (see [The data folder](#the-data-folder)), plus `layers.json`, which says how each layer is shown, and `data_sources.csv`, the source list on the Data Sources & Disclosures page. See [Map layers](#map-layers). |
 | `tools/fetch_flood_layers.py` | Downloads the flood map layers into `data/flooding/` (see [Flooding](#flooding)). |
 | `refresh_data.py` | Run by the daily job before the build: downloads a new copy of the Rutgers and NYC DEP green infrastructure data into `data/green_infrastructure/` when the publisher has updated it, moves the earlier copy into `data/green_infrastructure/Old/`, and sends an alert listing what changed (see [The daily update](#the-daily-update)). `data/refresh_state.json` records which version is in the repository. |
 | `rainfall.py` | Downloads PRISM rainfall for each site and sampling day, and stores it in `data/rainfall/`. `cwqt_visualize.py` runs it by itself (see [Rainfall](#rainfall)). |
@@ -126,7 +126,7 @@ gauges and radar. `rainfall.py` downloads it and keeps it in
   download service only sends files of the whole country.
 - **Terms.** PRISM data may be freely reproduced and distributed if the PRISM Group, its web address and
   the date of access are clearly stated. That's the line under the rainfall charts (and in the footers of their
-  images and the site PDFs), and the Rainfall entries on the Data Disclosures & Sources page. Keep them.
+  images and the site PDFs), and the Rainfall entries on the Data Sources & Disclosures page. Keep them.
 - **For reference,** `tables/rainfall_by_sample.csv` (in the output folder, not published) lists every
   sample's rainfall, its source, and the Central Park total from the sheet.
 - The definition (`RAIN_DAYS`, `WET_WEATHER_INCHES`) is in the CONFIGURATION section of
@@ -146,8 +146,8 @@ the same folder lists each update.
 - **Where both have a result** for the same site and day, the master sheet's is used.
   `tables/bronx_river_alliance_overlaps.csv` (in the output folder, not published) lists all of them and
   whether they agree.
-- **Everything else is added** to the map, the charts and each site's PDF. The Data Disclosures
-  & Sources page and the popups of the Alliance's own sites name it; the charts don't. The "latest
+- **Everything else is added** to the map, the charts and each site's PDF. The Data Sources
+  & Disclosures page and the popups of the Alliance's own sites name it; the charts don't. The "latest
   30 days" end on the last CWQT sampling day, so the Alliance's few October samples don't push everyone
   else's results out of the window.
 - **Zeros.** The Alliance writes 0 when no bacteria were found. It counts as `<10`, like the master
@@ -334,7 +334,7 @@ The design lives in `templates/` and is separate from the calculations. Edit tho
 | The introduction on the Results & Trends page | `templates/charts.html` |
 | Headings, text and order of a season's view | `templates/season-live.html` and `templates/season-summary.html` |
 | Topics, headings, text and order of the All years view | `templates/charts-all-years.html` |
-| The disclosures on the Data Disclosures & Sources page | `templates/data-sources.html` |
+| The disclosures on the Data Sources & Disclosures page | `templates/data-sources.html` |
 | The source tables on that page | `data/data_sources.csv` (one row per source; edit it on GitHub or in Excel). Full dates show as "12/18/25", whether they're written as `2025-12-18`, `12/18/2025` or `12/18/25` (Excel changes them when it saves the file); `2019-07` shows as "July 2019", and a year stays as is. `[from script]` fills in the CWQT dates (Last Updated = latest sample, Retrieved = the day of the run), `[from rainfall file]` the rainfall dates (latest sampling date with PRISM rainfall, and the last download), and `[from Bronx River file]` the Bronx River Alliance's (latest sample, and the last time its sheet changed). A row with only a source name (and no layer, publisher, link or dates) shows as a note. When you replace a file in `data/`, update its Last Updated and Retrieved dates here (the daily job does this itself for the DEP and Rutgers green infrastructure rows, found by the dataset ID in their links, so keep those links as they are). |
 | Logos, icons and the picture in link previews | the images in `templates/assets/` (see [Logos, icons and the link preview](#logos-icons-and-the-link-preview)) |
 | Chart fonts and colors | `templates/assets/fonts/` (Poppins), plus `INK`, `SERIES`, etc. in the CONFIGURATION section of `cwqt_visualize.py`. The footer text on each chart is `CHART_FOOTER`. |
@@ -438,7 +438,7 @@ As of December 2026, matched to swimmablenyc.org:
   seasons (an earlier season reads e.g. "(2024 results)"). The category
   labels ("Good: ≤ 35", "Advisory: 35–104", "Poor: > 104") are `CATEGORY_LABELS` in
   `cwqt_visualize.py`, so they read the same on the map and in the chart legends.
-- The legend ends with a "Data disclosures & sources" link to `data-sources.html`, which has the
+- The legend ends with a "Data sources & disclosures" link to `data-sources.html`, which has the
   NJDEP disclaimer, a general data disclaimer, and a table of every data source (layer, source,
   publisher, link, last updated and retrieved dates). It's styled like the Results & Trends page.
 - Disadvantaged communities (NJ overburdened communities and NYS disadvantaged communities) are
@@ -468,7 +468,7 @@ As of December 2026, matched to swimmablenyc.org:
   for the Bronx River Alliance's own sites, the Alliance's sheet).
 - The Results & Trends page has "Back to the map" and "Provide Feedback" (emails contact@swimmablenyc.org)
   buttons at the top and bottom, and its footer links to this repository. Text in the white boxes on the
-  charts and Data Disclosures & Sources pages fills the box's width.
+  charts and Data Sources & Disclosures pages fills the box's width.
 - The charts on the Results & Trends page (see [above](#the-results--trends-page)) are drawn in the page itself, not as images, so
   they stay sharp on phones; hovering or tapping a mark shows its numbers. In "Week by week", a week with
   under a quarter of the busiest week's samples is faded, because one or two waterbodies aren't a fair
@@ -528,7 +528,7 @@ points with the New Jersey outfalls, about 0.6 MB compressed), so it also starts
   Hawthorne, Prospect Park, Haledon, Paterson, Totowa, Woodland Park, Little Falls, Clifton and
   Passaic). Both lists are under `lists` at the bottom of `data/layers.json` (`nj_counties`,
   `nj_passaic_municipalities`). The NYS layer keeps only tracts in the five NYC counties. The
-  Disclosures section of the Data Disclosures & Sources page lists the same New Jersey areas; that
+  Disclosures section of the Data Sources & Disclosures page lists the same New Jersey areas; that
   sentence is written from these two lists, so it stays in step with the map.
 - **Outfalls.** One checkbox shows NYC's outfalls and both New Jersey files (`sources` in the
   outfalls entry), with the same colors by type.
@@ -552,7 +552,7 @@ points with the New Jersey outfalls, about 0.6 MB compressed), so it also starts
 
 ### Flooding
 Three layers, each with an "i" box (its `info` in `data/layers.json`) explaining the maps, their dates
-and status, and linking to the Flooding table on the Data Disclosures & Sources page
+and status, and linking to the Flooding table on the Data Sources & Disclosures page
 (`data-sources.html#flooding`). All of them show one storm size; no 500-year zones are drawn.
 - **Stormwater Flooding (NYC).** NYC DEP's moderate rainstorm (2.13 in/hr) at today's sea level, in
   two depth classes. There's no New Jersey equivalent.
@@ -630,7 +630,7 @@ entries), sorted with the same lists (the New Jersey practice types are at the e
 - **Rutgers** (`data/green_infrastructure/rutgers_nj_gi.geojson`): Rutgers Cooperative Extension Water
   Resources Program's Green Infrastructure Project Database, projects Rutgers has supported with design
   assistance or funding since 2005. Rutgers gave permission (December 2026) to show it, with credit:
-  each popup has a credit line, and the Data Sources page has its row. Refreshed automatically (see [The
+  each popup has a credit line, and the Data Sources & Disclosures page has its row. Refreshed automatically (see [The
   daily update](#the-daily-update)). Projects named "(removed)" are left out. The file has only a free-text
   town ("City", sometimes a neighborhood such as Colonia or Hills of Troy), so `locate` finds each
   project's county and municipality: the town name when it names one New Jersey municipality (or one of
@@ -773,7 +773,7 @@ Actions → Variables); run the workflow after setting one.
 3. In GoatCounter's settings, turn on email reports and choose how often.
 
 It counts page views (each season and All years are their own pages) and, as events, opened popups, site PDFs, map layers and
-feedback clicks. The Data Disclosures & Sources page says so while it's on.
+feedback clicks. The Data Sources & Disclosures page says so while it's on.
 
 **A web address of its own,** such as `data.swimmablenyc.org`, is easier to remember and ties the portal to
 SWIM's site in search results. Set it under Settings → Pages → Custom domain, and put the full address in a

@@ -29,7 +29,7 @@ Outputs (written to ./cwqt_outputs by default)
   season-YYYY.html                   Results & Trends page: the summary of each past season (see season_pages.py).
   results-all-years.html             Results & Trends page: all years, by topic (see topic_pages.py).
   charts.html, charts-all-years.html The page's old addresses, which lead to the new ones.
-  data-sources.html                  Data Disclosures & Sources page.
+  data-sources.html                  Data Sources & Disclosures page.
   cwqt.css, charts.css, cwqt.js      Shared look and behavior of the pages (copied from templates/).
   assets/, *.png icons, favicon.ico, site.webmanifest, sitemap.xml
                                      Logos, icons, link preview, home-screen app settings, page list.
@@ -226,8 +226,8 @@ PAGES = {
             "share": "NYC water quality trends, {first}–{last}",
             "description": "Which New York City waterways are getting cleaner? {samples} Enterococcus samples from {sites} sites since "
                            "{first}, by topic: rainfall, green infrastructure and waterbody."},
-    "sources": {"title": "Data Disclosures & Sources · Community Water Quality Testing",
-                "share": "Data disclosures and sources · CWQT Data Portal",
+    "sources": {"title": "Data Sources & Disclosures · Community Water Quality Testing",
+                "share": "Data sources and disclosures · CWQT Data Portal",
                 "description": "Where the Community Water Quality Testing Data Portal's water quality, rainfall, sewer, flood and green "
                                "infrastructure data comes from, with dates, licenses and limitations."},
 }
@@ -3266,7 +3266,7 @@ def write_redirects(out: Path):
 """, encoding="utf-8")
 
 
-SOURCES_FILE = "data_sources.csv"   # in data/: the tables on the Data Disclosures & Sources page
+SOURCES_FILE = "data_sources.csv"   # in data/: the tables on the Data Sources & Disclosures page
 
 
 def _source_date(v: str) -> str:
@@ -3373,7 +3373,7 @@ def build_sources_page(samples: pd.DataFrame, assets: Assets, out: Path, rain: r
         "SOURCES": "\n    ".join(parts),
         "NJ_AREA": html.escape(nj_area_sentence()),
         "RAIN_ACCESSED": f"{rain_accessed:%B %-d, %Y}",
-        "VISIT_COUNTS": ("<p>This site counts visits with GoatCounter, which doesn't use cookies or identify "
+        "VISIT_COUNTS": ("<h3 id=\"visit-counts\">Visit Counts</h3>\n    <p>This site counts visits with GoatCounter, which doesn't use cookies or identify "
                          "visitors.</p>" if os.environ.get("GOATCOUNTER_CODE", "").strip() else ""),
     })
     _warn_unfilled(page, "data-sources.html")

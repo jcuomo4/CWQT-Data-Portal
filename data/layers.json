@@ -49,7 +49,7 @@
     "  still be clicked. The flood layers use this.",
     "info: text for the \"i\" button next to the layer's checkbox, as a list of lines. A line starting",
     "  with \"- \" is a bullet; **text** is bold. info_link: the page the box links to at the end",
-    "  (\"data-sources.html#flooding\" opens the Data Disclosures & Sources page at its Flooding table).",
+    "  (\"data-sources.html#flooding\" opens the Data Sources & Disclosures page at its Flooding table).",
     "style.opacity: draw the layer at this see-through level as a whole, instead of shape by shape, so",
     "  overlapping shapes (e.g. the NYC and New Jersey files of one flood layer) don't look darker where",
     "  they overlap. style.z: its drawing order among such layers (higher is on top; all of them sit",
@@ -967,7 +967,7 @@
       "id": "gi_green_roofs",
       "group": "Green Infrastructure",
       "name": "Green Roofs",
-      "_note": "Every roof in The Nature Conservancy's green roof file (mapped from 2016 aerial imagery), plus NYC DEP's finished green roofs (the types in the green_roof_types list) that aren't already in it. A DEP roof counts as already in it when it's on the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). TNC roofs are drawn as their outlines, or as a point while too small to see; DEP roofs as points. When a DEP roof of another type (Rooftop Farm, Combined Blue/Green Roof) duplicates a TNC roof, the TNC roof takes that type as its title. TNC's data is licensed CC BY-NC-SA 4.0: keep the credit line and the citations on the Data Disclosures & Sources page.",
+      "_note": "Every roof in The Nature Conservancy's green roof file (mapped from 2016 aerial imagery), plus NYC DEP's finished green roofs (the types in the green_roof_types list) that aren't already in it. A DEP roof counts as already in it when it's on the same tax lot (BBL) as a TNC roof and within 20 m of it, or records the same area (within 2%). TNC roofs are drawn as their outlines, or as a point while too small to see; DEP roofs as points. When a DEP roof of another type (Rooftop Farm, Combined Blue/Green Roof) duplicates a TNC roof, the TNC roof takes that type as its title. TNC's data is licensed CC BY-NC-SA 4.0: keep the credit line and the citations on the Data Sources & Disclosures page.",
       "title": "roof_type",
       "fields": {
         "address": "Address",
